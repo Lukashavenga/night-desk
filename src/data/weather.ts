@@ -15,6 +15,7 @@ export interface Weather {
   isDay: boolean;
   cloud: number; // 0..1
   wind: number; // km/h
+  today: DayForecast;
   tomorrow: DayForecast;
   updated: Date;
   live: boolean;
@@ -35,6 +36,7 @@ export function kindFromCode(code: number): WeatherKind {
 
 const FALLBACK: Weather = {
   temp: 11, kind: 'partly', isDay: true, cloud: 0.35, wind: 12,
+  today: { kind: 'partly', max: 12, min: 6, rainChance: 20 },
   tomorrow: { kind: 'cloudy', max: 12, min: 7, rainChance: 30 }, updated: new Date(), live: false,
 };
 
@@ -90,6 +92,12 @@ export class WeatherService {
         isDay: c.is_day === 1,
         cloud: Math.min(1, Math.max(0, c.cloud_cover / 100)),
         wind: c.wind_speed_10m,
+        today: {
+          kind: kindFromCode(d.weather_code[0]),
+          max: d.temperature_2m_max[0],
+          min: d.temperature_2m_min[0],
+          rainChance: d.precipitation_probability_max[0] ?? 0,
+        },
         tomorrow: {
           kind: kindFromCode(d.weather_code[1]),
           max: d.temperature_2m_max[1],

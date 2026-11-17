@@ -1,7 +1,7 @@
 export const AMSTERDAM = { lat: 52.37, lon: 4.89, tz: 'Europe/Amsterdam' } as const;
 
 /** Offset of Amsterdam wall-clock time from UTC at a given instant, in minutes. */
-function amsterdamOffsetMin(d: Date): number {
+export function amsterdamOffsetMin(d: Date): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: AMSTERDAM.tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   }).formatToParts(d);

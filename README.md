@@ -38,5 +38,6 @@ In dev, `window.__mock.set('tidepool', { attention: 'you', nextAction: '…' })`
 
 ## Interaction
 
+- Click the **Starfall Tactics** monitor to open the **Codex**: a full-screen CRT UI in that screen's style with every project (quest log, Enter/Archives links), clocks for Amsterdam/New York/California/Sydney, today/tomorrow weather, and the Amsterdam schedule (`src/data/schedule.ts`, sample data until a calendar is connected). Deep link: `#codex`.
 - Click a monitor to zoom in with a details panel (Jump in / Repo). Esc, the ×, or a click outside returns. Deep link: `#<projectId>`.
 - Click the D20 to roll, the viking to bonk, the lucky cat to wave, the desk lamp to switch it, the neon sign to make it buzz.

@@ -24,6 +24,8 @@ import { Viking } from './props/viking';
 import { WeatherCube } from './props/weatherCube';
 import { buildSetDressing } from './props/souvenirs';
 import { ProjectOverlay } from './ui/overlay';
+import { Codex } from './ui/codex';
+import { MockSchedule } from './data/schedule';
 import { addContactShadows } from './props/contactShadows';
 import { diceTick } from './interact/sfx';
 import { ROOM } from './scene/room';
@@ -74,7 +76,8 @@ async function main(): Promise<void> {
   scene.add(dressing.group);
   monitors.dress = dressing.dressCrt;
   const adapter = createAdapter(params);
-  monitors.setProjects(await adapter.getProjects());
+  const initialProjects = await adapter.getProjects();
+  monitors.setProjects(initialProjects);
 
   // Desk props: decor, clock, weather gadget, d20, viking bobblehead.
   const decor = buildDecor({ particles: quality.particles });
@@ -130,26 +133,58 @@ async function main(): Promise<void> {
     history.replaceState(null, '', location.pathname + location.search);
     renderer.domElement.focus?.();
   }
+  // The Starfall Tactics monitor opens the Codex: a full-screen CRT UI with every project + meta.
+  const CODEX_MONITOR = 'starfall-tactics';
+  const codex = new Codex(() => void closeCodex());
+  codex.setProjects(initialProjects);
+  weather.onChange((w) => codex.setWeather(w));
+  void new MockSchedule().getEvents().then((e) => codex.setEvents(e, true));
+  let codexTimer: number | undefined;
+  const openCodex = () => {
+    const screen = monitors.getScreen(CODEX_MONITOR);
+    if (!screen || codex.isOpen) return;
+    overlay.hide();
+    hero.focus(screen, elapsed, { fill: 0.86, shift: 0 });
+    monitors.setFocused(CODEX_MONITOR);
+    history.replaceState(null, '', '#codex');
+    window.clearTimeout(codexTimer);
+    codexTimer = window.setTimeout(() => codex.open(), 850);
+  };
+  async function closeCodex(): Promise<void> {
+    window.clearTimeout(codexTimer);
+    if (codex.isOpen) await codex.close();
+    monitors.setFocused(undefined);
+    hero.unfocus(elapsed);
+    history.replaceState(null, '', location.pathname + location.search);
+    renderer.domElement.focus?.();
+  }
+
   pointer.add({
     objects: [monitors.group],
     onClick: (hit) => {
       const id = monitors.projectIdOf(hit.object);
-      if (id && id !== overlay.openFor) focusProject(id);
+      if (id === CODEX_MONITOR) openCodex();
+      else if (id && id !== overlay.openFor) focusProject(id);
     },
     onMove: (hit) => monitors.setHover(hit ? monitors.projectIdOf(hit.object) : undefined),
   });
   pointer.onMiss = goHome;
   addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') goHome();
+    if (e.key === 'Escape') {
+      if (codex.isOpen) void closeCodex();
+      else goHome();
+    }
   });
   const fromHash = () => {
     const id = decodeURIComponent(location.hash.slice(1));
-    if (id && monitors.getProject(id) && id !== overlay.openFor) focusProject(id);
+    if (id === 'codex') openCodex();
+    else if (id && monitors.getProject(id) && id !== overlay.openFor) focusProject(id);
   };
   addEventListener('hashchange', fromHash);
 
   adapter.subscribe((projects) => {
     monitors.setProjects(projects);
+    codex.setProjects(projects);
     const open = overlay.openFor;
     if (!open) return;
     const p = projects.find((x) => x.id === open);
