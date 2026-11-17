@@ -22,6 +22,7 @@ import { FloatText } from './props/floatText';
 import { LedClock } from './props/ledClock';
 import { Viking } from './props/viking';
 import { WeatherCube } from './props/weatherCube';
+import { buildSetDressing } from './props/souvenirs';
 import { ROOM } from './scene/room';
 
 declare global {
@@ -65,6 +66,10 @@ async function main(): Promise<void> {
 
   const monitors = new Monitors({ screenRes: quality.screenRes });
   scene.add(monitors.group);
+  const fx = new FloatText(scene);
+  const dressing = buildSetDressing(fx);
+  scene.add(dressing.group);
+  monitors.dress = dressing.dressCrt;
   const adapter = createAdapter(params);
   monitors.setProjects(await adapter.getProjects());
   adapter.subscribe((projects) => monitors.setProjects(projects));
@@ -72,7 +77,6 @@ async function main(): Promise<void> {
   // Desk props: decor, clock, weather gadget, d20, viking bobblehead.
   const decor = buildDecor({ particles: quality.particles });
   scene.add(decor.group);
-  const fx = new FloatText(scene);
   const clock = new LedClock();
   clock.group.position.set(0.88, ROOM.deskTop, 0.33);
   clock.group.rotation.y = -0.32;
@@ -85,7 +89,7 @@ async function main(): Promise<void> {
   weather.onChange((w) => weatherCube.setWeather(w));
   let elapsed = 0;
   const d20 = new D20(fx, (n) => n === 20 && decor.celebrate(elapsed), 0.032);
-  d20.group.position.set(0.42, ROOM.deskTop + 0.002, 0.44);
+  d20.group.position.set(0.54, ROOM.deskTop + 0.002, 0.45);
   scene.add(d20.group);
   const viking = new Viking(fx, 1.3);
   viking.group.position.set(-0.86, ROOM.deskTop, 0.34);
@@ -94,6 +98,7 @@ async function main(): Promise<void> {
 
   const pointer = new Pointer(renderer.domElement, hero.camera);
   pointer.add({ objects: [d20.mesh], onClick: () => d20.click(elapsed), onHover: (h) => d20.setHover(h) });
+  for (const c of dressing.clickables) pointer.add({ objects: c.objects, onClick: () => c.onClick(elapsed) });
   pointer.add({ objects: [viking.group], onClick: (hit) => viking.click(elapsed, viking.group.worldToLocal(hit.point.clone())) });
 
   // Image-based lighting captured from the room itself (screens, window, lamp), refreshed periodically.
@@ -155,6 +160,7 @@ async function main(): Promise<void> {
     weatherCube.update(t);
     d20.update(t);
     viking.update(dt, t);
+    dressing.update(t);
     fx.update(t);
     if (frames === 3 || t - lastEnv > 30) {
       refreshEnv();

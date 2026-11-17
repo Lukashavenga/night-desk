@@ -1,0 +1,686 @@
+import {
+  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, Color, ConeGeometry,
+  CylinderGeometry, DoubleSide, ExtrudeGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
+  MeshStandardMaterial, Object3D, PlaneGeometry, PointLight, Points, PointsMaterial, RepeatWrapping, SRGBColorSpace,
+  Shape, SphereGeometry, TextureLoader, TorusGeometry, TubeGeometry, Vector3, type Material,
+} from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import clothUrl from '../../assets/textures/cloth.jpg';
+import knitUrl from '../../assets/textures/knit.jpg';
+import sketchUrl from '../../assets/textures/sketchbook.jpg';
+import { crtDims, type Slot } from '../scene/layout';
+import { ROOM } from '../scene/room';
+import type { CrtBuild } from '../scene/crt';
+import type { FloatText } from './floatText';
+
+const loader = new TextureLoader();
+function tex(url: string, repeat = 1): CanvasTexture | ReturnType<TextureLoader['load']> {
+  const t = loader.load(url);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 8;
+  if (repeat !== 1) {
+    t.wrapS = t.wrapT = RepeatWrapping;
+    t.repeat.set(repeat, repeat);
+  }
+  return t;
+}
+
+function mesh(geo: BufferGeometry, mat: Material, x = 0, y = 0, z = 0, shadow = true): Mesh {
+  const m = new Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = shadow;
+  m.receiveShadow = true;
+  return m;
+}
+
+function rng(seed: number) {
+  let s = seed;
+  return () => ((s = (s * 16807) % 2147483647) / 2147483647);
+}
+
+// ---------------------------------------------------------------------------
+// Ivy
+
+function ivyLeafTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  // three-lobed ivy leaf, pointing up
+  ctx.moveTo(64, 124);
+  ctx.bezierCurveTo(30, 110, 6, 92, 12, 64);
+  ctx.bezierCurveTo(20, 50, 34, 56, 40, 58);
+  ctx.bezierCurveTo(34, 30, 50, 8, 64, 4);
+  ctx.bezierCurveTo(78, 8, 94, 30, 88, 58);
+  ctx.bezierCurveTo(94, 56, 108, 50, 116, 64);
+  ctx.bezierCurveTo(122, 92, 98, 110, 64, 124);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+  ctx.lineWidth = 3;
+  for (const [x, y] of [[64, 10], [20, 66], [108, 66]]) {
+    ctx.beginPath();
+    ctx.moveTo(64, 120);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  }
+  return new CanvasTexture(c);
+}
+
+export function ivy(curves: Vector3[][], leavesPerMeter = 70): Group {
+  const g = new Group();
+  const vineMat = new MeshStandardMaterial({ color: '#3a2a1a', roughness: 0.8 });
+  const alpha = ivyLeafTexture();
+  const leafMat = new MeshStandardMaterial({ map: alpha, alphaMap: alpha, alphaTest: 0.5, side: DoubleSide, roughness: 0.55 });
+  const leafGeo = new PlaneGeometry(0.058, 0.058);
+  leafGeo.translate(0, 0.026, 0);
+  const placements: { p: Vector3; t: Vector3; s: number }[] = [];
+  const r = rng(11);
+  for (const pts of curves) {
+    const curve = new CatmullRomCurve3(pts);
+    g.add(mesh(new TubeGeometry(curve, 80, 0.0025, 5, false), vineMat, 0, 0, 0, false));
+    const n = Math.round(curve.getLength() * leavesPerMeter);
+    for (let i = 0; i < n; i++) {
+      const u = (i + r() * 0.5) / n;
+      placements.push({ p: curve.getPointAt(u), t: curve.getTangentAt(u), s: 0.6 + r() * 0.8 * (1 - u * 0.4) });
+    }
+  }
+  const leaves = new InstancedMesh(leafGeo, leafMat, placements.length);
+  const o = new Object3D();
+  const tints = ['#3f6b2c', '#4f7f34', '#2f5524', '#5d8a3a', '#3a6232'];
+  placements.forEach(({ p, t, s }, i) => {
+    o.position.copy(p).add(new Vector3((r() - 0.5) * 0.02, (r() - 0.5) * 0.02, 0.01 + r() * 0.03));
+    // Face mostly toward the room, tilted along the vine, drooping.
+    o.rotation.set(-0.3 + (r() - 0.5) * 0.9, (r() - 0.5) * 1.2, Math.atan2(t.y, t.x) + Math.PI + (r() - 0.5) * 2.2);
+    o.scale.setScalar(s);
+    o.updateMatrix();
+    leaves.setMatrixAt(i, o.matrix);
+    leaves.setColorAt(i, new Color(tints[i % tints.length]));
+  });
+  leaves.castShadow = true;
+  g.add(leaves);
+  g.name = 'ivy';
+  return g;
+}
+
+// ---------------------------------------------------------------------------
+// Foreground chair with a knitted blanket
+
+export function chairWithBlanket(): Group {
+  const g = new Group();
+  const leather = new MeshPhysicalMaterial({ color: '#3a2218', roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.35, sheen: 0.4, sheenColor: '#8a5a40' });
+  const w = 0.54;
+  const h = 0.62;
+  const d = 0.1;
+  const back = new RoundedBoxGeometry(w, h, d, 6, 0.045);
+  const pos = back.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) / (w / 2);
+    pos.setZ(i, pos.getZ(i) - x * x * 0.06); // wraps around the sitter
+  }
+  back.computeVertexNormals();
+  g.add(mesh(back, leather, 0, h / 2, 0));
+  // Tufted seams
+  const seam = new MeshStandardMaterial({ color: '#24140e', roughness: 0.6 });
+  for (const y of [0.18, 0.36]) g.add(mesh(new BoxGeometry(w * 0.86, 0.006, 0.004), seam, 0, y, d / 2 + 0.004, false));
+
+  // Blanket draped over the top: a strip following the chair's profile, with ripples.
+  const knit = tex(knitUrl, 1);
+  const bw = 0.42;
+  const frontDrop = 0.24;
+  const backDrop = 0.3;
+  const R = d / 2 + 0.012;
+  const arc = Math.PI * R;
+  const L = frontDrop + arc + backDrop;
+  const nx = 24;
+  const ns = 40;
+  const geo = new PlaneGeometry(bw, L, nx, ns);
+  const p = geo.attributes.position;
+  const r = rng(5);
+  const phases = Array.from({ length: 4 }, () => r() * 6);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const s = L / 2 - p.getY(i); // 0 at the front bottom edge → L at the back bottom edge
+    let y: number;
+    let z: number;
+    if (s < frontDrop) {
+      y = h - frontDrop + s;
+      z = R;
+    } else if (s < frontDrop + arc) {
+      const a = ((s - frontDrop) / arc) * Math.PI;
+      y = h + Math.sin(a) * R * 0.9;
+      z = Math.cos(a) * R;
+    } else {
+      y = h - (s - frontDrop - arc);
+      z = -R;
+    }
+    const hang = Math.max(0, h - y) / 0.3; // more ripple further from the top
+    const ripple = Math.sin(x * 38 + phases[0]) * 0.008 + Math.sin(x * 17 + s * 9 + phases[1]) * 0.006;
+    z += Math.sign(z || 1) * ripple * hang;
+    const flare = 1 + hang * 0.12;
+    const zCurve = -((x / (w / 2)) ** 2) * 0.06;
+    p.setXYZ(i, x * flare, y, z + zCurve);
+  }
+  geo.computeVertexNormals();
+  const blanketMat = new MeshStandardMaterial({ map: knit, roughness: 0.95, side: DoubleSide });
+  const blanket = mesh(geo, blanketMat, -0.05, 0, 0);
+  blanket.rotation.y = 0.05;
+  g.add(blanket);
+  g.name = 'chair';
+  return g;
+}
+
+// ---------------------------------------------------------------------------
+// Shelf souvenirs
+
+function stripedSail(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 ? '#e9dcc0' : '#a81e1e';
+    ctx.fillRect(i * 16, 0, 16, 128);
+  }
+  ctx.fillStyle = 'rgba(80,40,20,0.15)';
+  for (let i = 0; i < 300; i++) ctx.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
+
+export function longship(): Group {
+  const g = new Group();
+  const wood = new MeshPhysicalMaterial({ color: '#6a3f22', roughness: 0.5, clearcoat: 0.4 });
+  const L = 0.3;
+  // Side profile with upswept prow and stern, then pinched toward the ends.
+  const s = new Shape();
+  s.moveTo(-L / 2, 0.06);
+  s.quadraticCurveTo(-L / 2 + 0.02, 0.0, -L / 4, 0.0);
+  s.lineTo(L / 4, 0.0);
+  s.quadraticCurveTo(L / 2 - 0.02, 0.0, L / 2, 0.06);
+  s.quadraticCurveTo(L / 2 + 0.015, 0.1, L / 2 - 0.01, 0.11);
+  s.lineTo(L / 2 - 0.03, 0.045);
+  s.lineTo(-L / 2 + 0.03, 0.045);
+  s.lineTo(-L / 2 + 0.01, 0.1);
+  s.quadraticCurveTo(-L / 2 - 0.015, 0.1, -L / 2, 0.06);
+  const hull = new ExtrudeGeometry(s, { depth: 0.07, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, bevelSegments: 2, curveSegments: 12 });
+  hull.translate(0, 0, -0.035);
+  const hp = hull.attributes.position;
+  for (let i = 0; i < hp.count; i++) {
+    const x = hp.getX(i) / (L / 2);
+    const y = hp.getY(i);
+    const pinch = Math.max(0.05, 1 - x * x) * (0.55 + Math.min(1, y / 0.045) * 0.45);
+    hp.setZ(i, hp.getZ(i) * pinch);
+  }
+  hull.computeVertexNormals();
+  g.add(mesh(hull, wood));
+  // Shields along the gunwale
+  const shieldColors = ['#c8a03a', '#a82a22', '#2a4a6a', '#e8dcc0'];
+  for (let i = 0; i < 7; i++) {
+    const x = -0.09 + i * 0.03;
+    for (const side of [-1, 1]) {
+      const sh = mesh(new CylinderGeometry(0.011, 0.011, 0.003, 16), new MeshStandardMaterial({ color: shieldColors[(i + (side > 0 ? 1 : 0)) % 4], roughness: 0.5 }), x, 0.05, side * 0.028, false);
+      sh.rotation.x = Math.PI / 2;
+      g.add(sh);
+    }
+  }
+  g.add(mesh(new CylinderGeometry(0.003, 0.003, 0.2, 8), wood, 0, 0.14, 0));
+  const sailGeo = new PlaneGeometry(0.15, 0.11, 8, 4);
+  const sp = sailGeo.attributes.position;
+  for (let i = 0; i < sp.count; i++) sp.setZ(i, Math.cos((sp.getX(i) / 0.075) * Math.PI * 0.5) * 0.014);
+  sailGeo.computeVertexNormals();
+  const sail = mesh(sailGeo, new MeshStandardMaterial({ map: stripedSail(), side: DoubleSide, roughness: 0.8 }), 0, 0.16, 0.005);
+  sail.rotation.y = Math.PI / 2;
+  g.add(sail);
+  // Dragon head on the prow
+  const head = mesh(new ConeGeometry(0.008, 0.03, 8), new MeshStandardMaterial({ color: '#c8a03a', metalness: 0.7, roughness: 0.3 }), L / 2 - 0.004, 0.122, 0, false);
+  head.rotation.z = -0.9;
+  g.add(head);
+  g.name = 'longship_model';
+  return g;
+}
+
+export function lantern(): { group: Group; update(t: number): void } {
+  const g = new Group();
+  const iron = new MeshPhysicalMaterial({ color: '#2a2622', roughness: 0.45, metalness: 0.8 });
+  const s = 0.09;
+  g.add(mesh(new BoxGeometry(s, 0.012, s), iron, 0, 0.006, 0));
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) g.add(mesh(new BoxGeometry(0.006, 0.13, 0.006), iron, (x * s) / 2 - x * 0.003, 0.077, (z * s) / 2 - z * 0.003));
+  g.add(mesh(new BoxGeometry(s, 0.01, s), iron, 0, 0.145, 0));
+  const cap = mesh(new ConeGeometry(s * 0.72, 0.045, 4), iron, 0, 0.172, 0);
+  cap.rotation.y = Math.PI / 4;
+  g.add(cap);
+  g.add(mesh(new TorusGeometry(0.018, 0.003, 8, 20), iron, 0, 0.205, 0));
+  const glass = new Mesh(new BoxGeometry(s - 0.008, 0.125, s - 0.008), new MeshPhysicalMaterial({ color: '#ffd9a0', roughness: 0.1, transparent: true, opacity: 0.18, depthWrite: false }));
+  glass.position.y = 0.077;
+  g.add(glass);
+  g.add(mesh(new CylinderGeometry(0.012, 0.012, 0.045, 16), new MeshStandardMaterial({ color: '#f2e6cc', roughness: 0.7 }), 0, 0.035, 0));
+  const flameMat = new MeshBasicMaterial({ color: new Color('#ffb04a').multiplyScalar(5), toneMapped: false });
+  const flame = new Mesh(new SphereGeometry(0.008, 12, 8), flameMat);
+  flame.scale.set(1, 1.8, 1);
+  flame.position.y = 0.072;
+  g.add(flame);
+  const light = new PointLight('#ff9a40', 0.5, 1.4, 2);
+  light.position.y = 0.09;
+  g.add(light);
+  g.name = 'lantern';
+  return {
+    group: g,
+    update(t) {
+      const f = 0.82 + 0.12 * Math.sin(t * 13) + 0.06 * Math.sin(t * 31 + 1.3) + (Math.random() - 0.5) * 0.06;
+      light.intensity = 0.5 * f;
+      flame.scale.set(1, 1.8 * f, 1);
+      flameMat.color.setRGB(1, 0.69, 0.29).multiplyScalar(5 * f);
+    },
+  };
+}
+
+export function snowGlobe(): { group: Group; update(t: number): void } {
+  const g = new Group();
+  const R = 0.05;
+  g.add(mesh(new CylinderGeometry(R * 0.9, R * 1.05, 0.035, 32), new MeshPhysicalMaterial({ color: '#4a2a18', roughness: 0.35, clearcoat: 0.7 }), 0, 0.0175, 0));
+  g.add(mesh(new TorusGeometry(R * 0.9, 0.003, 8, 32), new MeshStandardMaterial({ color: '#c8a03a', metalness: 1, roughness: 0.3 }), 0, 0.035, 0).rotateX(Math.PI / 2));
+  // Tiny castle
+  const stone = new MeshStandardMaterial({ color: '#d8d2c8', roughness: 0.7 });
+  const roof = new MeshStandardMaterial({ color: '#3a4a7a', roughness: 0.5 });
+  const castle = new Group();
+  castle.add(mesh(new BoxGeometry(0.04, 0.025, 0.025), stone, 0, 0.0125, 0, false));
+  for (const x of [-0.022, 0.022]) {
+    castle.add(mesh(new CylinderGeometry(0.007, 0.007, 0.04, 10), stone, x, 0.02, 0, false));
+    castle.add(mesh(new ConeGeometry(0.009, 0.016, 10), roof, x, 0.048, 0, false));
+  }
+  castle.add(mesh(new CylinderGeometry(0.009, 0.009, 0.05, 10), stone, 0, 0.025, -0.006, false));
+  castle.add(mesh(new ConeGeometry(0.011, 0.022, 10), roof, 0, 0.061, -0.006, false));
+  castle.position.y = 0.036;
+  g.add(castle);
+  g.add(mesh(new SphereGeometry(R * 0.86, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new MeshStandardMaterial({ color: '#f4f4f8', roughness: 0.9 }), 0, 0.04, 0, false).rotateX(Math.PI));
+  // Snow
+  const n = 60;
+  const pts = new Float32Array(n * 3);
+  const seeds = Array.from({ length: n }, () => [Math.random(), Math.random(), Math.random()]);
+  const snowGeo = new BufferGeometry();
+  snowGeo.setAttribute('position', new BufferAttribute(pts, 3));
+  const snow = new Points(snowGeo, new PointsMaterial({ color: '#ffffff', size: 0.003 }));
+  snow.position.y = 0.035 + R;
+  g.add(snow);
+  const glass = new Mesh(
+    new SphereGeometry(R, 40, 24),
+    new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.02, clearcoat: 1, transparent: true, opacity: 0.16, depthWrite: false, envMapIntensity: 2 }),
+  );
+  glass.position.y = 0.035 + R * 0.92;
+  g.add(glass);
+  g.name = 'snow_globe';
+  return {
+    group: g,
+    update(t) {
+      for (let i = 0; i < n; i++) {
+        const [a, b, c] = seeds[i];
+        const fall = ((c - t * 0.02 * (0.5 + a)) % 1 + 1) % 1;
+        const ang = a * 6.28 + t * 0.2;
+        const rad = 0.7 * R * Math.sqrt(b);
+        pts[i * 3] = Math.cos(ang) * rad;
+        pts[i * 3 + 1] = (fall * 1.5 - 0.6) * R;
+        pts[i * 3 + 2] = Math.sin(ang) * rad;
+      }
+      snowGeo.attributes.position.needsUpdate = true;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Desk clutter
+
+export function sketchbook(): Group {
+  const g = new Group();
+  const w = 0.27;
+  const d = 0.18;
+  g.add(mesh(new BoxGeometry(w, 0.01, d), new MeshStandardMaterial({ color: '#3a2a20', roughness: 0.7 }), 0, 0.005, 0));
+  const page = mesh(new PlaneGeometry(w - 0.006, d - 0.006), new MeshStandardMaterial({ map: tex(sketchUrl), roughness: 0.9 }), 0, 0.0105, 0, false);
+  page.rotation.x = -Math.PI / 2;
+  g.add(page);
+  // Spiral binding
+  const wire = new MeshStandardMaterial({ color: '#b8b8c0', metalness: 1, roughness: 0.3 });
+  for (let i = 0; i < 14; i++) {
+    const ring = mesh(new TorusGeometry(0.006, 0.0012, 6, 12), wire, 0, 0.011, -d / 2 + 0.01 + i * ((d - 0.02) / 13), false);
+    ring.rotation.y = Math.PI / 2;
+    g.add(ring);
+  }
+  // Pencil
+  const pencil = new Group();
+  const body = mesh(new CylinderGeometry(0.0035, 0.0035, 0.15, 6), new MeshStandardMaterial({ color: '#e8b830', roughness: 0.5 }));
+  body.rotation.z = Math.PI / 2;
+  const tip = mesh(new ConeGeometry(0.0035, 0.014, 6), new MeshStandardMaterial({ color: '#e8d0a8', roughness: 0.7 }), 0.082, 0, 0);
+  tip.rotation.z = -Math.PI / 2;
+  pencil.add(body, tip);
+  pencil.position.set(0.02, 0.016, d / 2 + 0.012);
+  pencil.rotation.y = 0.25;
+  g.add(pencil);
+  g.name = 'sketchbook';
+  return g;
+}
+
+/** Maneki-neko that waves; click for a burst of luck. */
+export function luckyCat(fx: FloatText): { group: Group; paw: Group; click(now: number): void; update(t: number): void } {
+  const g = new Group();
+  const white = new MeshPhysicalMaterial({ color: '#f6f2ea', roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
+  const red = new MeshPhysicalMaterial({ color: '#c8202a', roughness: 0.3, clearcoat: 1 });
+  const gold = new MeshPhysicalMaterial({ color: '#e0b040', metalness: 1, roughness: 0.25 });
+  const black = new MeshStandardMaterial({ color: '#111', roughness: 0.3 });
+  const pink = new MeshStandardMaterial({ color: '#f29aa0', roughness: 0.5 });
+  g.add(mesh(new RoundedBoxGeometry(0.075, 0.012, 0.06, 3, 0.005), red, 0, 0.006, 0));
+  const body = mesh(new SphereGeometry(0.03, 24, 16), white, 0, 0.042, 0);
+  body.scale.set(1, 1.15, 0.9);
+  g.add(body);
+  g.add(mesh(new SphereGeometry(0.027, 24, 16), white, 0, 0.088, 0.004));
+  for (const s of [-1, 1]) {
+    const ear = mesh(new ConeGeometry(0.009, 0.016, 12), white, s * 0.016, 0.112, 0.002);
+    ear.rotation.z = -s * 0.35;
+    g.add(ear);
+    g.add(mesh(new ConeGeometry(0.005, 0.009, 10), pink, s * 0.016, 0.111, 0.006, false).rotateZ(-s * 0.35));
+    const eye = mesh(new CapsuleGeometry(0.002, 0.005, 4, 8), black, s * 0.01, 0.092, 0.027, false);
+    eye.rotation.z = Math.PI / 2;
+    g.add(eye);
+    g.add(mesh(new BoxGeometry(0.012, 0.0008, 0.001), black, s * 0.02, 0.083, 0.027, false).rotateZ(s * 0.15));
+  }
+  g.add(mesh(new SphereGeometry(0.0025, 8, 6), pink, 0, 0.085, 0.03, false));
+  g.add(mesh(new TorusGeometry(0.02, 0.003, 8, 24), red, 0, 0.068, 0.004).rotateX(Math.PI / 2 - 0.2));
+  g.add(mesh(new SphereGeometry(0.005, 12, 8), gold, 0, 0.062, 0.024));
+  // Coin held in the lower paw
+  const coin = mesh(new CylinderGeometry(0.013, 0.013, 0.003, 20), gold, -0.012, 0.042, 0.03);
+  coin.rotation.x = Math.PI / 2 - 0.2;
+  g.add(coin);
+  // Waving paw on a pivot at the shoulder
+  const paw = new Group();
+  paw.position.set(0.024, 0.07, 0.006);
+  const arm = mesh(new CapsuleGeometry(0.008, 0.026, 6, 12), white, 0, 0.016, 0);
+  paw.add(arm);
+  paw.add(mesh(new SphereGeometry(0.004, 8, 6), pink, 0, 0.03, 0.007, false));
+  g.add(paw);
+  g.name = 'lucky_cat';
+  let fastUntil = 0;
+  return {
+    group: g,
+    paw,
+    click(now) {
+      fastUntil = now + 2.2;
+      fx.spawn('lucky!', g.localToWorld(new Vector3(0, 0.15, 0)), { color: '#ffd76a', now, size: 0.04 });
+    },
+    update(t) {
+      const fast = t < fastUntil;
+      paw.rotation.z = -0.25 + Math.sin(t * (fast ? 14 : 3)) * (fast ? 0.55 : 0.35);
+    },
+  };
+}
+
+export function goblin(): Group {
+  const g = new Group();
+  const skin = new MeshStandardMaterial({ color: '#5f8a34', roughness: 0.5 });
+  const cloth = new MeshStandardMaterial({ color: '#5a3a22', roughness: 0.8 });
+  g.add(mesh(new CylinderGeometry(0.016, 0.017, 0.004, 20), new MeshStandardMaterial({ color: '#222', roughness: 0.4 }), 0, 0.002, 0));
+  for (const s of [-1, 1]) g.add(mesh(new CapsuleGeometry(0.003, 0.012, 4, 8), skin, s * 0.004, 0.012, 0));
+  g.add(mesh(new CapsuleGeometry(0.007, 0.01, 6, 12), cloth, 0, 0.026, 0));
+  g.add(mesh(new SphereGeometry(0.008, 16, 12), skin, 0, 0.042, 0.001));
+  for (const s of [-1, 1]) {
+    const ear = mesh(new ConeGeometry(0.003, 0.016, 8), skin, s * 0.012, 0.044, 0, false);
+    ear.rotation.z = s * 1.3;
+    g.add(ear);
+    g.add(mesh(new SphereGeometry(0.0015, 6, 4), new MeshBasicMaterial({ color: '#ffd23a' }), s * 0.003, 0.044, 0.008, false));
+  }
+  const spear = mesh(new CylinderGeometry(0.0009, 0.0009, 0.06, 6), new MeshStandardMaterial({ color: '#6a4a2a' }), 0.011, 0.034, 0.004);
+  spear.rotation.z = -0.15;
+  g.add(spear);
+  g.add(mesh(new ConeGeometry(0.0025, 0.008, 6), new MeshStandardMaterial({ color: '#aab0b8', metalness: 0.9, roughness: 0.3 }), 0.0155, 0.067, 0.004, false));
+  g.name = 'goblin_mini';
+  return g;
+}
+
+export function rubberDuck(): Group {
+  const g = new Group();
+  const yellow = new MeshPhysicalMaterial({ color: '#ffd21f', roughness: 0.25, clearcoat: 1 });
+  const body = mesh(new SphereGeometry(0.026, 24, 16), yellow, 0, 0.022, 0);
+  body.scale.set(1.25, 0.85, 1);
+  g.add(body);
+  const tail = mesh(new ConeGeometry(0.01, 0.02, 12), yellow, -0.03, 0.03, 0);
+  tail.rotation.z = 1.0;
+  g.add(tail);
+  g.add(mesh(new SphereGeometry(0.017, 20, 14), yellow, 0.016, 0.048, 0));
+  const beak = mesh(new SphereGeometry(0.008, 12, 8), new MeshPhysicalMaterial({ color: '#ff7a1a', roughness: 0.3, clearcoat: 1 }), 0.032, 0.045, 0);
+  beak.scale.set(1.3, 0.5, 1);
+  g.add(beak);
+  for (const s of [-1, 1]) g.add(mesh(new SphereGeometry(0.0025, 8, 6), new MeshStandardMaterial({ color: '#111' }), 0.026, 0.053, s * 0.009, false));
+  g.name = 'rubber_duck';
+  return g;
+}
+
+function cassetteLabel(title: string, colors: [string, string]): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 160;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#1a1a1e';
+  ctx.fillRect(0, 0, 256, 160);
+  ctx.fillStyle = '#f2ead8';
+  ctx.fillRect(14, 12, 228, 96);
+  ctx.fillStyle = colors[0];
+  ctx.fillRect(14, 12, 228, 22);
+  ctx.fillStyle = colors[1];
+  ctx.fillRect(14, 34, 228, 6);
+  ctx.fillStyle = '#22224a';
+  ctx.font = 'bold 26px "Segoe Print", "Comic Sans MS", cursive';
+  ctx.fillText(title, 26, 78);
+  ctx.fillStyle = '#0c0c10';
+  ctx.fillRect(70, 118, 116, 30);
+  for (const x of [96, 160]) {
+    ctx.fillStyle = '#e8e8ea';
+    ctx.beginPath();
+    ctx.arc(x, 133, 10, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
+
+export function cassettes(): Group {
+  const g = new Group();
+  const labels: [string, [string, string]][] = [['raid mix', ['#c8202a', '#e0b040']], ['synth nights', ['#7a3fc0', '#43c0ff']], ['sunday 86', ['#2a8a5a', '#f2c84a']]];
+  labels.forEach(([title, colors], i) => {
+    const t = cassetteLabel(title, colors);
+    const top = new MeshStandardMaterial({ map: t, roughness: 0.5 });
+    const side = new MeshPhysicalMaterial({ color: '#202024', roughness: 0.2, clearcoat: 1 });
+    const box = new Mesh(new BoxGeometry(0.105, 0.017, 0.068), [side, side, top, side, side, side]);
+    box.position.set((i - 1) * 0.004, 0.0085 + i * 0.0175, (i % 2) * 0.004);
+    box.rotation.y = (i - 1) * 0.12;
+    box.castShadow = true;
+    box.receiveShadow = true;
+    g.add(box);
+  });
+  g.name = 'cassettes';
+  return g;
+}
+
+export function mouse(): Group {
+  const g = new Group();
+  const shell = mesh(new SphereGeometry(0.03, 24, 16), new MeshPhysicalMaterial({ color: '#222028', roughness: 0.35, clearcoat: 0.6 }), 0, 0.012, 0);
+  shell.scale.set(0.75, 0.45, 1.25);
+  g.add(shell);
+  const stripe = new Mesh(new BoxGeometry(0.044, 0.002, 0.06), new MeshBasicMaterial({ color: new Color('#b34dff').multiplyScalar(2), toneMapped: false }));
+  stripe.position.y = 0.0015;
+  g.add(stripe);
+  g.add(mesh(new BoxGeometry(0.002, 0.006, 0.022), new MeshStandardMaterial({ color: '#111' }), 0, 0.024, -0.012, false));
+  g.name = 'mouse';
+  return g;
+}
+
+export function headphonesOnStand(): Group {
+  const g = new Group();
+  const metal = new MeshPhysicalMaterial({ color: '#2a2a30', roughness: 0.3, metalness: 0.8 });
+  const wood = new MeshPhysicalMaterial({ color: '#6a3f22', roughness: 0.4, clearcoat: 0.5 });
+  g.add(mesh(new CylinderGeometry(0.055, 0.06, 0.015, 32), wood, 0, 0.0075, 0));
+  g.add(mesh(new CylinderGeometry(0.006, 0.006, 0.24, 12), metal, 0, 0.135, 0));
+  const hanger = mesh(new CylinderGeometry(0.012, 0.012, 0.07, 16), wood, 0, 0.255, 0);
+  hanger.rotation.x = Math.PI / 2;
+  g.add(hanger);
+  const pad = new MeshPhysicalMaterial({ color: '#141418', roughness: 0.6, sheen: 0.5 });
+  const band = mesh(new TorusGeometry(0.075, 0.009, 12, 40, Math.PI), pad, 0, 0.198, 0);
+  g.add(band);
+  for (const s of [-1, 1]) {
+    const cup = mesh(new CylinderGeometry(0.042, 0.042, 0.03, 32), metal, s * 0.08, 0.19, 0);
+    cup.rotation.z = Math.PI / 2;
+    g.add(cup);
+    const cushion = mesh(new TorusGeometry(0.03, 0.012, 12, 28), pad, s * 0.064, 0.19, 0);
+    cushion.rotation.y = Math.PI / 2;
+    g.add(cushion);
+    g.add(mesh(new CylinderGeometry(0.03, 0.03, 0.002, 24), new MeshStandardMaterial({ color: '#b07a3a', metalness: 1, roughness: 0.35 }), s * 0.096, 0.19, 0, false).rotateZ(Math.PI / 2));
+  }
+  g.name = 'headphones';
+  return g;
+}
+
+/**
+ * Celtic cloth draped over a CRT's top-left corner. Built in the CRT's local space
+ * (origin bottom-centre of the front face) so it can be parented to that CRT.
+ */
+export function crtCloth(screenW: number): Mesh {
+  const { caseW, caseH } = crtDims(screenW);
+  const shellD = caseW * 0.3;
+  const size = 0.26;
+  const n = 40;
+  const geo = new PlaneGeometry(size, size, n, n);
+  geo.rotateX(-Math.PI / 2);
+  const p = geo.attributes.position;
+  // Mostly on top and over the left side; only a small lip hangs over the front.
+  const cx = -caseW / 2 + 0.035;
+  const cz = -shellD * 0.95;
+  const x0 = -caseW / 2;
+  const x1 = caseW / 2;
+  const z0 = -shellD;
+  const z1 = 0;
+  for (let i = 0; i < p.count; i++) {
+    // Rotate the cloth a little on the top so it reads as tossed on.
+    const lx = p.getX(i);
+    const lz = p.getZ(i);
+    const a = 0.35;
+    const x = cx + lx * Math.cos(a) - lz * Math.sin(a);
+    const z = cz + lx * Math.sin(a) + lz * Math.cos(a);
+    const qx = Math.min(x1, Math.max(x0, x));
+    const qz = Math.min(z1, Math.max(z0, z));
+    const dx = x - qx;
+    const dz = z - qz;
+    const out = Math.hypot(dx, dz);
+    if (out < 1e-6) {
+      p.setXYZ(i, x, caseH + 0.002 + Math.sin(x * 60) * 0.0015, z);
+    } else {
+      // Hang over the edge: fall straight down by the overhang, with folds.
+      const nx = dx / out;
+      const nz = dz / out;
+      const fold = Math.sin((x + z) * 55) * 0.006 * Math.min(1, out / 0.04);
+      const drop = Math.min(out, caseH - 0.02);
+      p.setXYZ(i, qx + nx * (0.004 + fold) + nz * fold * 0.5, caseH - drop, qz + nz * (0.004 + fold) - nx * fold * 0.5);
+    }
+  }
+  geo.computeVertexNormals();
+  const m = new Mesh(geo, new MeshStandardMaterial({ map: tex(clothUrl), roughness: 0.85, side: DoubleSide }));
+  m.castShadow = true;
+  m.receiveShadow = true;
+  m.name = 'crt_cloth';
+  return m;
+}
+
+// ---------------------------------------------------------------------------
+
+export interface SetDressing {
+  group: Group;
+  update(t: number): void;
+  /** Clickable things: objects + handler. */
+  clickables: { objects: Object3D[]; onClick(now: number): void }[];
+  /** Hook for Monitors.dress: drapes the cloth over the top-left CRT. */
+  dressCrt(build: CrtBuild, slot: Slot, index: number): void;
+}
+
+/** Places all the Phase 3 set dressing around the desk, shelves and window. */
+export function buildSetDressing(fx: FloatText): SetDressing {
+  const group = new Group();
+  group.name = 'set_dressing';
+  const deskY = ROOM.deskTop;
+  const wz = ROOM.wallZ + 0.1;
+  const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
+
+  // Ivy garland across the top-left of the frame with strands hanging down past the window.
+  group.add(ivy([
+    [v(-1.75, 2.12, wz + 0.12), v(-1.4, 2.0, wz + 0.1), v(-1.05, 2.06, wz + 0.08), v(-0.7, 1.95, wz + 0.06), v(-0.35, 2.03, wz + 0.04), v(-0.05, 1.98, wz)],
+    [v(-1.42, 2.01, wz + 0.1), v(-1.47, 1.82, wz + 0.13), v(-1.4, 1.62, wz + 0.15), v(-1.46, 1.42, wz + 0.14)],
+    [v(-1.0, 2.05, wz + 0.08), v(-0.96, 1.86, wz + 0.1), v(-1.02, 1.7, wz + 0.11)],
+    [v(-0.62, 1.96, wz + 0.06), v(-0.58, 1.8, wz + 0.08)],
+    [v(-1.7, 2.1, wz + 0.25), v(-1.62, 1.8, wz + 0.32), v(-1.66, 1.45, wz + 0.36), v(-1.6, 1.2, wz + 0.38)],
+  ], 130));
+
+  const chair = chairWithBlanket();
+  chair.position.set(0.58, 0.4, 1.32);
+  chair.rotation.y = -0.38;
+  group.add(chair);
+
+  const ship = longship();
+  ship.position.set(1.3, ROOM.shelfHigh, ROOM.wallZ + 0.16);
+  ship.rotation.y = 0.35;
+  group.add(ship);
+
+  const globe = snowGlobe();
+  globe.group.position.set(1.52, ROOM.shelfHigh, ROOM.wallZ + 0.17);
+  group.add(globe.group);
+
+  const lamp = lantern();
+  lamp.group.position.set(1.28, deskY, -0.26);
+  lamp.group.rotation.y = 0.3;
+  group.add(lamp.group);
+
+  const book = sketchbook();
+  book.position.set(-0.47, deskY, 0.47);
+  book.rotation.y = 0.28;
+  group.add(book);
+
+  const cat = luckyCat(fx);
+  cat.group.position.set(-1.03, deskY, 0.36);
+  cat.group.rotation.y = 0.45;
+  group.add(cat.group);
+
+  const gob = goblin();
+  gob.position.set(-0.16, deskY, 0.47);
+  gob.scale.setScalar(1.6);
+  gob.rotation.y = 0.5;
+  group.add(gob);
+
+  const duck = rubberDuck();
+  duck.position.set(0.47, deskY, 0.12);
+  duck.rotation.y = -2.2;
+  group.add(duck);
+
+  const tapes = cassettes();
+  tapes.position.set(0.7, deskY, 0.27);
+  tapes.rotation.y = 0.25;
+  group.add(tapes);
+
+  const m = mouse();
+  m.position.set(0.36, deskY + 0.002, 0.3);
+  m.rotation.y = 0.1;
+  group.add(m);
+
+  const phones = headphonesOnStand();
+  phones.position.set(1.12, deskY, 0.16);
+  phones.rotation.y = -0.6;
+  group.add(phones);
+
+  return {
+    group,
+    update(t) {
+      lamp.update(t);
+      globe.update(t);
+      cat.update(t);
+    },
+    clickables: [{ objects: [cat.group], onClick: (now) => cat.click(now) }],
+    dressCrt(build, _slot, index) {
+      if (index === 1) build.group.add(crtCloth(_slot.screenW));
+    },
+  };
+}

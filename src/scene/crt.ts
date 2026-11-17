@@ -48,6 +48,29 @@ function stickyMaterial(): MeshStandardMaterial {
   return stickyMat;
 }
 
+const BRANDS: Record<CrtVariant, string> = { beige: 'ZENTRA', putty: 'TRINIVOX', grey: 'NOVATEK', slate: 'MITSUVA', violet: 'iVIOLET' };
+const badgeCache = new Map<string, MeshStandardMaterial>();
+
+/** Small silver brand badge above the tube. */
+function badgeMaterial(variant: CrtVariant): MeshStandardMaterial {
+  let m = badgeCache.get(variant);
+  if (m) return m;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 48;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = variant === 'beige' || variant === 'putty' ? '#6d665a' : '#c9ccd2';
+  ctx.font = 'italic bold 34px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(BRANDS[variant], 128, 26);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  m = new MeshStandardMaterial({ map: t, transparent: true, metalness: 0.6, roughness: 0.35 });
+  badgeCache.set(variant, m);
+  return m;
+}
+
 /** Engraved name plate on the chin. */
 export function plateTexture(name: string): CanvasTexture {
   const c = document.createElement('canvas');
@@ -198,6 +221,19 @@ export function buildCrt(projectId: string, screenW: number, variant: CrtVariant
   sticky.rotation.z = -0.14;
   sticky.name = `sticky_${projectId}`;
   sticky.visible = false;
+
+  // Brand badge above the tube, side vents on the shell.
+  const badge = new Mesh(new PlaneGeometry(sw * 0.3, sw * 0.056), badgeMaterial(variant));
+  badge.position.set(-sw * 0.3, chin + sh + top * 0.45, 0.0016);
+  const sideVents = new Group();
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 6; i++) {
+      const v = new Mesh(new BoxGeometry(0.002, 0.004, shellD * 0.55), ventMat);
+      v.position.set(side * (caseW / 2 + 0.0005), caseH * 0.35 + i * caseH * 0.07, -shellD * 0.5);
+      sideVents.add(v);
+    }
+  }
+  g.add(badge, sideVents);
 
   for (const m of [shell, housing, knob1, knob2]) {
     m.castShadow = true;

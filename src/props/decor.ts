@@ -218,7 +218,7 @@ function books(): Group {
   // Lower shelf stays mostly free for overflow CRTs, the right of the middle one for archived CRTs.
   const runs = [
     { y: 2.06, from: x0 + 0.03, to: x1 - 0.03 },
-    { y: ROOM.shelfHigh, from: x0 + 0.03, to: x0 + 0.24 },
+    { y: ROOM.shelfHigh, from: x0 + 0.01, to: x0 + 0.08 },
     { y: ROOM.shelfLow, from: x1 - 0.16, to: x1 - 0.03 },
   ];
   for (const { y: shelfY, from, to: end } of runs) {

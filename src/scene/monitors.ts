@@ -37,6 +37,9 @@ export class Monitors {
   private layoutKey = '';
   private now = 0;
 
+  /** Optional hook to add props to a CRT (by hero slot index) whenever the wall is rebuilt. */
+  dress?: (build: CrtBuild, slot: Slot, index: number) => void;
+
   constructor(private readonly opts: { screenRes: number }) {
     this.group.name = 'monitors';
   }
@@ -97,6 +100,7 @@ export class Monitors {
       build.group.position.set(slot.x, slot.y, slot.z);
       build.group.rotation.y = slot.rotY;
       this.group.add(build.group);
+      if (slot.kind === 'hero') this.dress?.(build, slot, i);
       // Stagger the power-on so the wall flickers to life one tube at a time.
       this.monitors.set(project.id, { project, slot, build, canvas, material, poweredAt: this.now + 0.25 + i * 0.18, hddUntil: 0 });
     });
