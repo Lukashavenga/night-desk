@@ -11,6 +11,7 @@
     "shots": "node scripts/screenshot.mjs"
   },
   "dependencies": {
+    "@fontsource/silkscreen": "5.3.0",
     "@fontsource/vt323": "5.3.0",
     "n8ao": "2.1.0",
     "postprocessing": "6.39.6",

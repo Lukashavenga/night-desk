@@ -5,7 +5,7 @@ import { createServer } from 'vite';
 import { chromium } from 'playwright';
 
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
-const port = 5199;
+const port = Number(process.env.SHOT_PORT ?? 5219);
 
 const W = { width: 1600, height: 900 };
 const fixed = 'still&weather=partly';
@@ -20,8 +20,8 @@ const shots = [
   { name: 'monitor-idle', query: `?${fixed}&time=21:30&cam=atlas-of-ember`, viewport: W },
   { name: 'zoom-overlay', query: `?${fixed}&time=16:08#guild-hall`, viewport: W },
   { name: 'zoom-overlay-mobile', query: `?${fixed}&time=21:30&quality=low#starfall-tactics`, viewport: { width: 390, height: 844 } },
-  { name: 'codex', query: `?${fixed}&time=16:08#codex`, viewport: W },
-  { name: 'codex-mobile', query: `?${fixed}&time=16:08&quality=low#codex`, viewport: { width: 390, height: 844 } },
+  { name: 'codex', query: `?${fixed}&time=16:08&quickboot#codex`, viewport: W },
+  { name: 'codex-mobile', query: `?${fixed}&time=16:08&quality=low&quickboot#codex`, viewport: { width: 390, height: 844 } },
   { name: 'hero-overflow', query: `?${fixed}&time=16:25&mock=many`, viewport: W },
   { name: 'hero-mobile', query: `?${fixed}&time=16:25&quality=low`, viewport: { width: 390, height: 844 } },
 ].filter((s) => !only || s.name.startsWith(only));

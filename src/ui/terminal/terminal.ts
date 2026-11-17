@@ -1,29 +1,43 @@
+import '@fontsource/silkscreen/400.css';
+import '@fontsource/silkscreen/700.css';
 import {
   AREA_COLOR, AREAS, COLORS, STALE_DAYS, attentionOf, okUrl,
   type Area, type AttentionKey, type BoardNote, type BoardProject, type BoardState, type BoardStore,
 } from '../../data/board';
 import type { Weather, WeatherKind } from '../../data/weather';
-import { DigitalRain } from './rain';
+import { feedback, isMuted, setMuted } from './feedback';
+import { icon, type IconName } from './icons';
 import './terminal.css';
 
 type View = 'quests' | 'scrolls' | 'inbox' | 'vault' | 'usage';
-type Drawer = { kind: 'inspect'; id: string } | { kind: 'edit'; id?: string; prefill?: string } | { kind: 'note'; id?: string; prefill?: string };
+type Modal = { kind: 'inspect'; id: string } | { kind: 'edit'; id?: string; prefill?: string } | { kind: 'note'; id?: string; prefill?: string };
+type SideWin = 'omen' | 'sky' | 'ledger' | 'log';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const fileName = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 18);
 
-const ATT: Record<AttentionKey, { label: string; glyph: string; cls: string }> = {
-  you: { label: 'NEEDS YOU', glyph: '!', cls: 'you' },
-  waiting: { label: 'WAITING', glyph: '◷', cls: 'wait' },
-  fine: { label: 'TICKING ALONG', glyph: '✓', cls: 'fine' },
+const ATT: Record<AttentionKey, { label: string; glyph: string; cls: string; caption: string }> = {
+  you: { label: 'NEEDS YOU', glyph: '!', cls: 'you', caption: 'Quest needs you!' },
+  waiting: { label: 'WAITING', glyph: '◷', cls: 'wait', caption: 'Awaiting a raven…' },
+  fine: { label: 'STEADY', glyph: '✓', cls: 'fine', caption: '' },
 };
 
-const VIEWS: { id: View; label: string; key: string; hint: string }[] = [
-  { id: 'quests', label: 'QUESTS', key: '1', hint: 'projects' },
-  { id: 'scrolls', label: 'SCROLLS', key: '2', hint: 'notes & reminders' },
-  { id: 'inbox', label: 'INBOX', key: '3', hint: 'loose ideas' },
-  { id: 'vault', label: 'VAULT', key: '4', hint: 'archived' },
-  { id: 'usage', label: 'MANA', key: '5', hint: 'Claude usage' },
+const VIEWS: { id: View; label: string; file: string; key: string; icon: IconName }[] = [
+  { id: 'quests', label: 'QUESTS', file: 'QUESTS.EXE', key: '1', icon: 'code' },
+  { id: 'scrolls', label: 'SCROLLS', file: 'SCROLLS.TXT', key: '2', icon: 'scroll' },
+  { id: 'inbox', label: 'INVENTORY', file: 'INVENTORY.DAT', key: '3', icon: 'chest' },
+  { id: 'vault', label: 'VAULT', file: 'VAULT.SYS', key: '4', icon: 'vault' },
+  { id: 'usage', label: 'MANA', file: 'MANA.MON', key: '5', icon: 'mana' },
 ];
+
+const SIDE: { id: SideWin; file: string; icon: IconName }[] = [
+  { id: 'omen', file: 'OMEN.TXT', icon: 'scroll' },
+  { id: 'sky', file: 'SKY.SYS', icon: 'sky' },
+  { id: 'ledger', file: 'LEDGER.DAT', icon: 'ledger' },
+  { id: 'log', file: 'CHRONICLE.LOG', icon: 'quill' },
+];
+
+const AREA_ICON: Record<Area, IconName> = { code: 'code', community: 'community', work: 'work', life: 'life' };
 
 const REALMS = [
   { tz: 'Europe/Amsterdam', code: 'AMS' },
@@ -65,19 +79,20 @@ const fmtDate = (d?: string) => {
   return Number.isNaN(t) ? '' : new Date(t).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 const repoSlug = (u: string) => /github\.com\/([^/\s]+)\/([^/\s#?]+)/i.exec(u)?.slice(1).join('/').replace(/\.git$/, '') ?? '';
-const bar = (pct: number, w = 18) => {
-  const n = Math.round((Math.max(0, Math.min(100, pct)) / 100) * w);
-  return `<span class="tm-bar ${pct >= 80 ? 'hi' : pct >= 60 ? 'mid' : ''}">${'█'.repeat(n)}<i>${'░'.repeat(w - n)}</i></span>`;
+/** 0..1 "heat": how recently a quest was touched (1 = just now, 0 = gone cold at STALE_DAYS). */
+const heatOf = (p: BoardProject) => {
+  const t = Date.parse(p.updatedAt ?? '');
+  if (Number.isNaN(t)) return 0;
+  return Math.max(0, 1 - (Date.now() - t) / (STALE_DAYS * 864e5));
 };
+const meter = (pct: number, cls = '') => `<span class="tm-meter ${cls} ${pct >= 80 ? 'hi' : pct >= 60 ? 'mid' : ''}"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></span>`;
 
 /**
- * NIGHT//DESK terminal: the Project Board's full functionality as a 90s hacker terminal
- * (phosphor on black, digital rain, CRT scanlines, a command line) with light text-adventure
- * flavour. All reads/writes go through a BoardStore.
+ * NIGHT//DESK: the Project Board as a retro CRT desktop OS. Windows with striped title bars,
+ * achievement-style quest tiles, a boot sequence, tactile feedback, and a light RPG voice.
  */
 export class Terminal {
   private readonly root: HTMLDivElement;
-  private rain?: DigitalRain;
   private state: BoardState;
   private weather?: Weather;
   private view: View = 'quests';
@@ -86,14 +101,18 @@ export class Terminal {
   private q = '';
   private topic = 'all';
   private reminderOffset = 0;
-  private drawer?: Drawer;
+  private modal?: Modal;
   private pickedColor = '';
   private log: string[] = [];
   private openState = false;
   private clockTimer?: number;
+  private bootTimer?: number;
   private dragId?: string;
   private dragGroup?: Area;
   private armed = new Map<string, number>();
+  private minimized = new Set<SideWin>();
+  private maximized?: string;
+  private lastType = 0;
 
   constructor(private readonly store: BoardStore, private readonly onExit: () => void) {
     this.state = store.get();
@@ -101,21 +120,21 @@ export class Terminal {
     this.root.className = 'tm';
     this.root.hidden = true;
     this.root.setAttribute('role', 'dialog');
-    this.root.setAttribute('aria-label', 'Night Desk terminal');
+    this.root.setAttribute('aria-label', 'Night Desk');
     document.body.appendChild(this.root);
     this.buildShell();
     store.subscribe((s) => {
       this.state = s;
       if (this.openState) this.renderDynamic();
     });
-    this.root.addEventListener('click', (e) => this.onClick(e));
+    this.root.addEventListener('click', (e) => void this.onClick(e));
     this.root.addEventListener('input', (e) => this.onInput(e));
-    this.root.addEventListener('submit', (e) => this.onSubmit(e));
+    this.root.addEventListener('submit', (e) => void this.onSubmit(e));
     this.root.addEventListener('keydown', (e) => this.onKey(e));
     this.root.addEventListener('dragstart', (e) => this.onDragStart(e));
     this.root.addEventListener('dragover', (e) => this.onDragOver(e));
-    this.root.addEventListener('drop', (e) => this.onDrop(e));
-    this.root.addEventListener('dragend', () => this.onDragEnd());
+    this.root.addEventListener('drop', (e) => e.preventDefault());
+    this.root.addEventListener('dragend', () => void this.onDragEnd());
   }
 
   get isOpen(): boolean {
@@ -125,8 +144,8 @@ export class Terminal {
   setWeather(w: Weather): void {
     this.weather = w;
     if (this.openState) {
-      this.renderTop();
-      this.renderRail();
+      this.renderMenubar();
+      this.renderSide();
     }
   }
 
@@ -136,19 +155,18 @@ export class Terminal {
     this.root.classList.remove('off');
     void this.root.offsetWidth;
     this.root.classList.add('on');
-    this.boot();
     this.renderDynamic();
     this.tickClocks();
     this.clockTimer = window.setInterval(() => this.tickClocks(), 1000);
-    this.rain ??= new DigitalRain(this.root.querySelector('.tm-rain') as HTMLCanvasElement);
-    this.rain.start();
-    window.setTimeout(() => this.$<HTMLInputElement>('.tm-cmd input')?.focus({ preventScroll: true }), 700);
+    this.boot();
   }
 
   close(): Promise<void> {
     this.openState = false;
     window.clearInterval(this.clockTimer);
-    this.rain?.stop();
+    window.clearTimeout(this.bootTimer);
+    this.closeModal(true);
+    feedback('close');
     this.root.classList.remove('on');
     this.root.classList.add('off');
     return new Promise((res) => window.setTimeout(() => {
@@ -164,76 +182,150 @@ export class Terminal {
     return this.root.querySelector<T>(sel);
   }
 
+  private win(id: string, title: string, iconName: IconName, body: string, extra = '', controls: ('min' | 'max' | 'close')[] = ['min', 'max', 'close']): string {
+    return `<section class="tm-win ${extra}" data-win="${id}" aria-label="${esc(title)}">
+      <header class="tm-wbar"><span class="tm-wicon">${icon(iconName, 14)}</span><span class="tm-wtitle">${esc(title)}</span><span class="tm-wstripes"></span>
+        <span class="tm-wctrls">${controls.map((c) => `<button class="tm-wbtn" data-wctl="${c}" data-target="${id}" aria-label="${c === 'min' ? 'Minimize' : c === 'max' ? 'Maximize' : 'Close'} ${esc(title)}">${c === 'min' ? '_' : c === 'max' ? '□' : '×'}</button>`).join('')}</span></header>
+      <div class="tm-wbody">${body}</div>
+    </section>`;
+  }
+
   private buildShell(): void {
     this.root.innerHTML = `
       <div class="tm-screen">
-        <canvas class="tm-rain" aria-hidden="true"></canvas>
         <div class="tm-boot" aria-hidden="true"></div>
-        <header class="tm-top">
-          <div class="tm-brand"><b>NIGHT//DESK</b><span>v2.0 · uplink AMS-01</span></div>
-          <div class="tm-clocks" aria-label="World clocks"></div>
-          <div class="tm-wx"></div>
-          <div class="tm-mana"></div>
-          <button class="tm-exit" data-act="exit" title="Back to the desk (Esc)">⏻ EXIT</button>
-        </header>
-        <div class="tm-body">
-          <nav class="tm-nav" aria-label="Sections"></nav>
-          <main class="tm-main">
-            <div class="tm-toolbar"></div>
-            <div class="tm-content" tabindex="-1"></div>
-          </main>
-          <aside class="tm-rail"></aside>
+        <header class="tm-menubar"></header>
+        <div class="tm-desktop">
+          ${this.win('main', 'QUESTS.EXE', 'code', `<div class="tm-tabs" role="tablist"></div><div class="tm-toolbar"></div><div class="tm-content" tabindex="-1"></div>`, 'tm-main', ['min', 'max', 'close'])}
+          <div class="tm-side">${SIDE.map((s, i) => this.win(s.id, s.file, s.icon, `<div class="tm-sidebody" data-side="${s.id}"></div>`, `tm-sidewin`).replace('class="tm-win', `style="--d:${0.12 + (i + 1) * 0.09}s" class="tm-win`)).join('')}</div>
         </div>
-        <form class="tm-cmd" autocomplete="off">
+        <footer class="tm-taskbar">
+          <form class="tm-cmd" autocomplete="off"><label><span class="tm-prompt">C:\\QUESTS&gt;</span><input name="cmd" placeholder="help" spellcheck="false" aria-label="Command line" /></label></form>
+          <div class="tm-tasks"></div>
           <div class="tm-log" aria-live="polite"></div>
-          <label><span>&gt;</span><input name="cmd" placeholder="type a command — try “help”, “find raid”, “idea …”, “go scrolls”" spellcheck="false" /></label>
-        </form>
+        </footer>
         <div class="tm-scrim"></div>
-        <aside class="tm-drawer" aria-hidden="true"></aside>
-        <div class="tm-toast" role="status"></div>
+        <div class="tm-modalwrap"></div>
+        <div class="tm-toasts" role="status"></div>
+        <div class="tm-glare" aria-hidden="true"></div>
       </div>`;
   }
 
+  // ---------------------------------------------------------------------------
+  // Boot: monitored line + spinner → WELCOME BACK card → windows cascade in.
+
   private boot(): void {
-    const live = this.state.projects.filter((p) => p.status !== 'archived');
-    const you = live.filter((p) => attentionOf(p) === 'you').length;
-    const lines = [
-      '> establishing uplink AMS-01 ............ OK',
-      `> decrypting quest log ................ ${live.length} ENTRIES`,
-      `> you stand in a dim room lit by ${live.length} CRTs.${you ? ` ${you} ${you === 1 ? 'demands' : 'demand'} your attention.` : ''}`,
-    ];
     const el = this.$<HTMLDivElement>('.tm-boot')!;
-    el.innerHTML = lines.map((l, i) => `<p style="animation-delay:${i * 0.12}s">${esc(l)}</p>`).join('');
-    el.classList.remove('done');
-    void el.offsetWidth;
+    const desk = this.$<HTMLElement>('.tm-desktop')!;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let quick = false;
+    try {
+      quick = sessionStorage.getItem('nd-booted') === '1' || new URLSearchParams(location.search).has('quickboot');
+      sessionStorage.setItem('nd-booted', '1');
+    } catch { /* ignore */ }
+    desk.classList.remove('cascade');
+    const live = this.live();
+    const you = live.filter((p) => attentionOf(p) === 'you').length;
+    const wait = live.filter((p) => attentionOf(p) === 'waiting').length;
+    const finish = () => {
+      window.clearTimeout(this.bootTimer);
+      el.className = 'tm-boot done';
+      void desk.offsetWidth;
+      desk.classList.add('cascade');
+      window.setTimeout(() => this.$<HTMLInputElement>('.tm-cmd input')?.focus({ preventScroll: true }), 500);
+      this.say(you ? `> ${you} quest${you > 1 ? 's' : ''} await${you > 1 ? '' : 's'} your hand. type help.` : '> the realm is quiet. type help.');
+    };
+    if (reduced || quick) {
+      el.className = 'tm-boot done';
+      feedback('open');
+      return finish();
+    }
+    feedback('boot');
+    el.className = 'tm-boot';
+    el.innerHTML = `
+      <div class="tm-b1">
+        <p class="tm-monitored">&gt; This connection is monitored for your safety.</p>
+        <div class="tm-spinner"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" class="track"/><circle cx="50" cy="50" r="38" class="arc"/></svg></div>
+        <p class="tm-loading">LOADING QUEST LOG <span class="pct">0%</span></p>
+        <p class="tm-loading2">uplink AMS-01 · ${live.length} quests · ${this.state.notes.length} scrolls</p>
+      </div>
+      <div class="tm-b2">
+        <div class="tm-welcome">
+          <div class="tm-wtop"><h1>WELCOME<br>BACK!</h1><div class="tm-wicons">${icon('computer', 56)}${icon('cassette', 46)}</div></div>
+          <div class="tm-rainbow"><i></i><i></i><i></i><i></i></div>
+          <p>Great to see you again, ${esc(this.state.projects.find((p) => p.updatedBy)?.updatedBy ?? 'adventurer')}.</p>
+          <p class="dim">${you ? `<b class="you">${you}</b> quest${you > 1 ? 's' : ''} need${you > 1 ? '' : 's'} you` : 'no quests need you'}${wait ? ` · <b class="wait">${wait}</b> awaiting ravens` : ''}.</p>
+          <button class="tm-btn primary block" data-act="enter">ENTER THE DESK <span>→</span></button>
+          <p class="tm-skip">press any key</p>
+        </div>
+      </div>`;
     el.classList.add('play');
-    window.setTimeout(() => el.classList.add('done'), 1300);
+    const pct = el.querySelector('.pct')!;
+    const t0 = performance.now();
+    const tick = () => {
+      const k = Math.min(1, (performance.now() - t0) / 1100);
+      pct.textContent = `${Math.round(k * 100)}%`;
+      if (k < 1 && el.classList.contains('play')) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    this.bootTimer = window.setTimeout(() => {
+      el.classList.add('welcome');
+      feedback('achieve');
+      this.bootTimer = window.setTimeout(finish, 2200);
+    }, 1250);
+    const skip = (e: Event) => {
+      if (!this.openState || el.classList.contains('done')) return;
+      e.preventDefault();
+      finish();
+    };
+    el.addEventListener('click', skip, { once: true });
+    const keySkip = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return;
+      window.removeEventListener('keydown', keySkip, true);
+      skip(e);
+    };
+    window.addEventListener('keydown', keySkip, true);
   }
 
   private say(...lines: string[]): void {
-    this.log = [...this.log, ...lines].slice(-3);
+    this.log = [...this.log, ...lines].slice(-2);
     const el = this.$('.tm-log');
     if (el) el.innerHTML = this.log.map((l) => `<p>${esc(l)}</p>`).join('');
   }
 
-  private toast(msg: string): void {
-    const t = this.$<HTMLDivElement>('.tm-toast')!;
-    t.textContent = msg;
-    t.classList.add('show');
-    window.clearTimeout((t as unknown as { _h: number })._h);
-    (t as unknown as { _h: number })._h = window.setTimeout(() => t.classList.remove('show'), 1800);
+  /** Achievement-style popup. */
+  private toast(title: string, sub = '', iconName: IconName = 'scroll', sound: 'success' | 'achieve' | 'tap' = 'success'): void {
+    feedback(sound);
+    const box = this.$<HTMLDivElement>('.tm-toasts')!;
+    const el = document.createElement('div');
+    el.className = 'tm-toast';
+    el.innerHTML = `<span class="i">${icon(iconName, 34)}</span><span><b>${esc(title)}</b>${sub ? `<em>${esc(sub)}</em>` : ''}</span>`;
+    box.appendChild(el);
+    window.setTimeout(() => el.classList.add('out'), 2300);
+    window.setTimeout(() => el.remove(), 2700);
+  }
+
+  private shake(el: Element | null): void {
+    if (!el) return;
+    el.classList.remove('tm-shake');
+    void (el as HTMLElement).offsetWidth;
+    el.classList.add('tm-shake');
+    feedback('error');
   }
 
   // ---------------------------------------------------------------------------
   // Render
 
   private renderDynamic(): void {
-    this.renderTop();
-    this.renderNav();
-    this.renderToolbar();
-    this.renderContent();
-    this.renderRail();
-    if (this.drawer) this.renderDrawer();
+    this.renderMenubar();
+    this.renderMain();
+    this.renderSide();
+    this.renderTasks();
+    if (this.modal) this.renderModal();
+  }
+
+  private live(): BoardProject[] {
+    return this.state.projects.filter((p) => p.status !== 'archived');
   }
 
   private tickClocks(): void {
@@ -246,55 +338,35 @@ export class Terminal {
     }).join('');
   }
 
-  private renderTop(): void {
-    const w = this.weather;
-    const wx = this.$('.tm-wx');
-    if (wx) wx.innerHTML = w
-      ? `<span class="g">${WX[w.kind].glyph}</span><b>${Math.round(w.temp)}°</b><span>${WX[w.kind].text}</span><span class="dim">H${Math.round(w.today.max)}° L${Math.round(w.today.min)}°</span>`
-      : '<span class="dim">no signal</span>';
-    const u = this.state.usage;
-    const mana = this.$('.tm-mana');
-    if (mana) mana.innerHTML = u
-      ? `<span title="Claude usage this session">SES ${bar(u.session.pct, 8)} ${u.session.pct}%</span><span title="Claude usage this week">WK ${bar(u.week.pct, 8)} ${u.week.pct}%</span>`
-      : '';
-  }
-
-  private live(): BoardProject[] {
-    return this.state.projects.filter((p) => p.status !== 'archived');
-  }
-
-  private renderNav(): void {
-    const s = this.state;
-    const counts: Record<View, number | string> = {
-      quests: this.live().length, scrolls: s.notes.length, inbox: s.inbox.length,
-      vault: s.projects.filter((p) => p.status === 'archived').length, usage: s.usage ? `${s.usage.week.pct}%` : '—',
-    };
-    const ac = { you: 0, waiting: 0, fine: 0 };
-    this.live().forEach((p) => ac[attentionOf(p)]++);
-    const el = this.$('.tm-nav');
+  private renderMenubar(): void {
+    const el = this.$('.tm-menubar');
     if (!el) return;
+    const w = this.weather;
+    const u = this.state.usage;
     el.innerHTML = `
-      <div class="tm-navlist">${VIEWS.map((v) => `
-        <button class="tm-navbtn ${this.view === v.id ? 'on' : ''}" data-view="${v.id}" title="${v.hint} (${v.key})">
-          <span class="k">${v.key}</span><span class="l">${v.label}</span><span class="c">${counts[v.id]}</span>
-        </button>`).join('')}
-      </div>
-      <div class="tm-status">
-        <div class="tm-h">STATUS</div>
-        ${(['you', 'waiting', 'fine'] as AttentionKey[]).map((a) => `
-          <button class="tm-attbtn ${ATT[a].cls} ${this.att === a ? 'on' : ''}" data-att="${a}" title="Filter quests">
-            <span class="g">${ATT[a].glyph}</span><b>${ac[a]}</b> ${ATT[a].label.toLowerCase()}
-          </button>`).join('')}
-      </div>
-      <pre class="tm-ascii" aria-hidden="true">   _______
-  |.-----.|
-  || &gt;_  ||
-  ||_____||
-  |  ___  |
-  '-------'</pre>
-      <div class="tm-keys">
-        <p><kbd>/</kbd> search</p><p><kbd>n</kbd> new quest</p><p><kbd>j</kbd><kbd>k</kbd> move · <kbd>↵</kbd> open</p><p><kbd>e</kbd> edit · <kbd>Esc</kbd> back</p>
-      </div>`;
+      <div class="tm-logo"><span class="tm-logomark">${icon('d20', 22)}</span><b>NIGHT//DESK</b></div>
+      <div class="tm-clocks" aria-label="World clocks"></div>
+      <div class="tm-mwx">${w ? `<span class="g">${WX[w.kind].glyph}</span><b>${Math.round(w.temp)}°</b><span class="dim">${WX[w.kind].text}</span>` : '<span class="dim">no signal</span>'}</div>
+      ${u ? `<div class="tm-mmana" title="Claude usage"><span>SES</span>${meter(u.session.pct)}<span>${u.session.pct}%</span><span>WK</span>${meter(u.week.pct)}<span>${u.week.pct}%</span></div>` : ''}
+      <button class="tm-mbtn" data-act="sound" aria-label="${isMuted() ? 'Unmute' : 'Mute'} sounds" title="Sound">${isMuted() ? '♪̸' : '♪'}</button>
+      <button class="tm-mbtn power" data-act="exit" aria-label="Back to the desk" title="Back to the desk (Esc)">⏻</button>`;
+    this.tickClocks();
+  }
+
+  private renderMain(): void {
+    const v = VIEWS.find((x) => x.id === this.view)!;
+    const win = this.$<HTMLElement>('[data-win="main"]');
+    if (!win) return;
+    win.querySelector('.tm-wtitle')!.textContent = v.file;
+    win.querySelector('.tm-wicon')!.innerHTML = icon(v.icon, 14);
+    const s = this.state;
+    const counts: Record<View, string> = {
+      quests: String(this.live().length), scrolls: String(s.notes.length), inbox: String(s.inbox.length),
+      vault: String(s.projects.filter((p) => p.status === 'archived').length), usage: s.usage ? `${s.usage.week.pct}%` : '—',
+    };
+    this.$('.tm-tabs')!.innerHTML = VIEWS.map((x) => `<button role="tab" aria-selected="${x.id === this.view}" class="tm-tab ${x.id === this.view ? 'on' : ''}" data-view="${x.id}" title="${x.label} (${x.key})">${x.label}<i>${counts[x.id]}</i></button>`).join('');
+    this.renderToolbar();
+    this.renderContent();
   }
 
   private renderToolbar(): void {
@@ -303,33 +375,31 @@ export class Terminal {
     if (this.view === 'quests') {
       const counts: Record<string, number> = { all: this.live().length };
       this.live().forEach((p) => (counts[p.category] = (counts[p.category] ?? 0) + 1));
+      const ac = { you: 0, waiting: 0, fine: 0 };
+      this.live().forEach((p) => ac[attentionOf(p)]++);
       const existing = this.$<HTMLInputElement>('.tm-search');
       const keepFocus = document.activeElement === existing;
       el.innerHTML = `
-        <div class="tm-title"><h1>QUEST LOG</h1><span class="dim">${this.live().length} active · drag to reorder</span></div>
-        <div class="tm-chips">${[['all', 'ALL'], ...Object.entries(AREAS).map(([k, v]) => [k, v.toUpperCase()])].filter(([k]) => k === 'all' || counts[k]).map(([k, l]) =>
-          `<button class="tm-chip ${this.area === k ? 'on' : ''}" data-area="${k}" style="--c:${k === 'all' ? 'var(--g)' : AREA_COLOR[k as Area]}">${l} <i>${counts[k] ?? 0}</i></button>`).join('')}</div>
-        <label class="tm-searchwrap"><span>⌕</span><input class="tm-search" placeholder="search quests" value="${esc(this.q)}" /></label>
-        <button class="tm-btn primary" data-act="new">+ NEW QUEST</button>`;
+        <div class="tm-filters">
+          ${(['you', 'waiting', 'fine'] as AttentionKey[]).map((a) => `<button class="tm-att-chip ${ATT[a].cls} ${this.att === a ? 'on' : ''}" data-att="${a}"><span>${ATT[a].glyph}</span><b>${ac[a]}</b>${ATT[a].label}</button>`).join('')}
+          <span class="tm-sep"></span>
+          ${[['all', 'ALL'], ...Object.entries(AREAS).map(([k, v]) => [k, v.toUpperCase()])].filter(([k]) => k === 'all' || counts[k]).map(([k, l]) =>
+            `<button class="tm-chip ${this.area === k ? 'on' : ''}" data-area="${k}" style="--c:${k === 'all' ? 'var(--g)' : AREA_COLOR[k as Area]}">${l}<i>${counts[k] ?? 0}</i></button>`).join('')}
+        </div>
+        <div class="tm-tright"><label class="tm-searchwrap"><span aria-hidden="true">⌕</span><input class="tm-search" placeholder="search quests  /" value="${esc(this.q)}" aria-label="Search quests" /></label>
+        <button class="tm-btn primary" data-act="new">+ NEW QUEST</button></div>`;
       if (keepFocus) {
-        const s = this.$<HTMLInputElement>('.tm-search');
-        s?.focus();
-        s?.setSelectionRange(s.value.length, s.value.length);
+        const sIn = this.$<HTMLInputElement>('.tm-search');
+        sIn?.focus();
+        sIn?.setSelectionRange(sIn.value.length, sIn.value.length);
       }
     } else if (this.view === 'scrolls') {
       const topics = [...new Set(this.state.notes.map((n) => n.topic || 'General'))].sort();
-      el.innerHTML = `
-        <div class="tm-title"><h1>SCROLLS</h1><span class="dim">reminders & notes</span></div>
-        <div class="tm-chips">${topics.length > 1 ? [['all', 'ALL'], ...topics.map((t) => [t, t.toUpperCase()])].map(([k, l]) => `<button class="tm-chip ${this.topic === k ? 'on' : ''}" data-topic="${esc(k)}">${esc(l)}</button>`).join('') : ''}</div>
-        <button class="tm-btn primary" data-act="new-note">+ NEW SCROLL</button>`;
+      el.innerHTML = `<div class="tm-filters">${topics.length > 1 ? [['all', 'ALL'], ...topics.map((t) => [t, t.toUpperCase()])].map(([k, l]) => `<button class="tm-chip ${this.topic === k ? 'on' : ''}" data-topic="${esc(k)}">${esc(l)}</button>`).join('') : ''}</div>
+        <div class="tm-tright"><button class="tm-btn primary" data-act="new-note">+ NEW SCROLL</button></div>`;
     } else {
-      const titles: Record<View, [string, string]> = {
-        quests: ['', ''], scrolls: ['', ''],
-        inbox: ['INBOX', 'unsorted ideas — promote one to a quest when it is real'],
-        vault: ['THE VAULT', 'archived quests'],
-        usage: ['MANA', 'Claude usage'],
-      };
-      el.innerHTML = `<div class="tm-title"><h1>${titles[this.view][0]}</h1><span class="dim">${titles[this.view][1]}</span></div>`;
+      const sub: Record<View, string> = { quests: '', scrolls: '', inbox: 'loose ideas — promote one to a quest when it is real', vault: 'sealed quests', usage: 'Claude usage this session and week' };
+      el.innerHTML = `<p class="tm-sub">${sub[this.view]}</p>`;
     }
   }
 
@@ -340,13 +410,8 @@ export class Terminal {
   private renderContent(): void {
     const el = this.$('.tm-content');
     if (!el) return;
-    switch (this.view) {
-      case 'quests': el.innerHTML = this.questsHTML(); break;
-      case 'scrolls': el.innerHTML = this.scrollsHTML(); break;
-      case 'inbox': el.innerHTML = this.inboxHTML(); break;
-      case 'vault': el.innerHTML = this.vaultHTML(); break;
-      case 'usage': el.innerHTML = this.usageHTML(); break;
-    }
+    const html = { quests: () => this.questsHTML(), scrolls: () => this.scrollsHTML(), inbox: () => this.inboxHTML(), vault: () => this.vaultHTML(), usage: () => this.usageHTML() }[this.view]();
+    el.innerHTML = html;
   }
 
   private questsHTML(): string {
@@ -358,35 +423,44 @@ export class Terminal {
     const groups = [...this.state.groups, ...(Object.keys(AREAS) as Area[]).filter((g) => !this.state.groups.includes(g))];
     const drag = !this.filtered();
     let html = '';
+    let i = 0;
     for (const g of groups) {
       const list = rest.filter((p) => p.category === g).sort((a, b) => (a.order ?? 1e6) - (b.order ?? 1e6) || a.name.localeCompare(b.name));
       if (!list.length && this.filtered()) continue;
       html += `<section class="tm-group" data-group="${g}" style="--c:${AREA_COLOR[g]}">
-        <div class="tm-glabel" ${drag ? 'draggable="true"' : ''} data-gdrag="${g}"><span class="h">⋮⋮</span>${AREAS[g].toUpperCase()} <i>${list.length}</i><span class="rule"></span></div>
-        <div class="tm-cards" data-group="${g}">${list.map((p) => this.cardHTML(p, drag)).join('') || '<div class="tm-drop">drop a quest here</div>'}</div>
+        <div class="tm-glabel" ${drag ? 'draggable="true"' : ''} data-gdrag="${g}"><span class="h" aria-hidden="true">⋮⋮</span>${AREAS[g].toUpperCase()}<i>${list.length}</i><span class="rule"></span></div>
+        <div class="tm-tiles" data-group="${g}">${list.map((p) => this.tileHTML(p, drag, i++)).join('') || '<div class="tm-drop">drop a quest here</div>'}</div>
       </section>`;
     }
-    return html || `<p class="tm-empty">&gt; nothing here${this.q ? ' for that search' : ''}. the room is quiet.</p>`;
+    return html || `<p class="tm-empty">&gt; no quests answer${this.q ? ` to “${esc(this.q)}”` : ''}. the room is quiet.</p>`;
   }
 
-  private cardHTML(p: BoardProject, drag: boolean): string {
+  private tileHTML(p: BoardProject, drag: boolean, i: number): string {
     const a = attentionOf(p);
     const A = ATT[a];
     const col = COLORS[p.color] ?? AREA_COLOR[p.category];
+    const heat = heatOf(p);
     const n = daysAgo(p.updatedAt);
-    const stale = n !== null && n >= STALE_DAYS;
+    const cold = n !== null && n >= STALE_DAYS;
     const why = a === 'waiting' ? `waiting on ${p.waitingOn || 'someone'}` : p.nextAction;
     const gh = p.github;
-    const ghLine = gh?.openIssues ? `⌥ ${gh.openIssues.length} open issue${gh.openIssues.length === 1 ? '' : 's'}${gh.openPRs ? ` · ${gh.openPRs} PR${gh.openPRs === 1 ? '' : 's'}` : ''}${gh.commits?.[0] ? ` · commit ${agoTime(gh.commits[0].date)}` : ''}` : '';
     const jump = okUrl(p.claudeUrl) ? p.claudeUrl : okUrl(p.repoUrl) ? p.repoUrl : '';
-    return `<article class="tm-card att-${A.cls}" style="--c:${col}" data-id="${esc(p.id)}" tabindex="0" ${drag ? 'draggable="true"' : ''} aria-label="${esc(p.name)}, ${A.label.toLowerCase()}">
-      <div class="tm-chead"><h3>${esc(p.name)}</h3><button class="tm-ico" data-edit="${esc(p.id)}" title="Configure" aria-label="Configure ${esc(p.name)}">⚙</button></div>
-      <div class="tm-att ${A.cls}"><span>${A.glyph}</span>${A.label}${stale ? ` <em>· quiet ${n}d</em>` : ''}${p.status === 'parked' ? ' <em>· parked</em>' : ''}</div>
-      ${why ? `<p class="tm-why">${esc(why)}</p>` : ''}
-      ${ghLine ? `<p class="tm-gh">${esc(ghLine)}</p>` : ''}
-      <div class="tm-cfoot"><span title="${esc(fmtDate(p.updatedAt))}">${p.updatedAt ? `upd ${agoTime(p.updatedAt)}` : 'never updated'}</span>
-        ${jump ? `<a class="tm-jump" href="${esc(jump)}" target="_blank" rel="noopener noreferrer">JUMP IN ▸</a>` : '<span class="dim">no link yet</span>'}</div>
-    </article>`;
+    const caption = a === 'waiting' ? `Awaiting a raven from ${p.waitingOn || 'someone'}…` : cold ? 'Going cold…' : A.caption;
+    return `<div class="tm-tilewrap" style="--i:${i}">
+      <article class="tm-tile att-${A.cls}" style="--c:${col}" data-id="${esc(p.id)}" tabindex="0" ${drag ? 'draggable="true"' : ''} aria-label="${esc(p.name)}: ${A.label.toLowerCase()}">
+        <div class="tm-heat" title="Heat: how recently this quest was touched">${meter(Math.round(heat * 100), 'heat')}</div>
+        <div class="tm-tmeta"><span class="tm-att ${A.cls}"><span>${A.glyph}</span>${A.label}</span><span>${n === null ? '—' : agoTime(p.updatedAt)}</span></div>
+        <div class="tm-ticon">${icon(AREA_ICON[p.category], 64, 'var(--c)', 'var(--hi)')}</div>
+        <h3>${esc(p.name)}</h3>
+        ${why ? `<p class="tm-why">${esc(why)}</p>` : '<p class="tm-why dim">—</p>'}
+        <div class="tm-tfoot">
+          <span class="tm-gh">${gh?.openIssues ? `⌥ ${gh.openIssues.length}${gh.openPRs ? ` · PR ${gh.openPRs}` : ''}` : p.status === 'parked' ? 'parked' : ''}</span>
+          <span class="tm-tbtns"><button class="tm-ico" data-edit="${esc(p.id)}" aria-label="Configure ${esc(p.name)}" title="Configure">⚙</button>
+          ${jump ? `<a class="tm-jump" href="${esc(jump)}" target="_blank" rel="noopener noreferrer" title="Jump in">JUMP IN ▸</a>` : ''}</span>
+        </div>
+      </article>
+      ${caption ? `<p class="tm-caption ${A.cls}${cold ? ' cold' : ''}">${esc(caption)}</p>` : ''}
+    </div>`;
   }
 
   private scrollsHTML(): string {
@@ -396,59 +470,65 @@ export class Terminal {
     for (const t of topics) {
       if (this.topic !== 'all' && this.topic !== t) continue;
       const g = notes.filter((n) => (n.topic || 'General') === t).sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
-      html += `<section class="tm-group"><div class="tm-glabel static">${esc(t.toUpperCase())} <i>${g.length}</i><span class="rule"></span></div>
-        <div class="tm-notes">${g.map((n) => `<button class="tm-note ${n.pinned ? 'pinned' : ''}" data-note="${esc(n.id)}"><span class="t">${esc(n.text)}</span><span class="f">${n.remind ? '↻' : ''}${n.pinned ? ' ▲' : ''}</span></button>`).join('')}</div></section>`;
+      html += `<section class="tm-group"><div class="tm-glabel static">${esc(t.toUpperCase())}<i>${g.length}</i><span class="rule"></span></div>
+        <div class="tm-notes">${g.map((n) => `<button class="tm-note ${n.pinned ? 'pinned' : ''}" data-note="${esc(n.id)}"><span class="t">${esc(n.text)}</span><span class="f">${n.remind ? '<span title="In the daily omen">↻</span>' : ''}${n.pinned ? '<span title="Pinned">▲</span>' : ''}</span></button>`).join('')}</div></section>`;
     }
     return html || '<p class="tm-empty">&gt; no scrolls yet. write one with “+ NEW SCROLL” or type: note &lt;text&gt;</p>';
   }
 
   private inboxHTML(): string {
     const items = this.state.inbox;
-    return `<div class="tm-panel">
-      <ul class="tm-inbox">${items.map((it, i) => `<li><span class="b">◇</span><span class="t">${esc(it.text)}</span><span class="d">${esc(it.added)}</span>
-        <button class="tm-btn sm" data-promote="${i}">→ QUEST</button><button class="tm-ico" data-rm="${i}" aria-label="Remove">✕</button></li>`).join('') || '<li class="dim">&gt; empty. a rare and peaceful thing.</li>'}</ul>
-      <form class="tm-inline" data-form="inbox"><span>&gt;</span><input name="idea" placeholder="capture an idea…" /><button class="tm-btn">ADD</button></form>
+    return `<div class="tm-inv">
+      <ul class="tm-slots">${items.map((it, i) => `<li class="tm-slot"><span class="b">${icon('chest', 22)}</span><span class="t">${esc(it.text)}</span><span class="d">${esc(it.added)}</span>
+        <button class="tm-btn sm" data-promote="${i}">→ QUEST</button><button class="tm-ico" data-rm="${i}" aria-label="Discard">✕</button></li>`).join('') || '<li class="tm-empty">&gt; your pack is empty. a rare and peaceful thing.</li>'}</ul>
+      <form class="tm-inline" data-form="inbox"><span>&gt;</span><input name="idea" placeholder="capture an idea…" aria-label="Capture an idea" /><button class="tm-btn">STOW</button></form>
     </div>`;
   }
 
   private vaultHTML(): string {
     const arch = this.state.projects.filter((p) => p.status === 'archived').sort((a, b) => (b.archivedAt ?? '').localeCompare(a.archivedAt ?? ''));
     if (!arch.length) return '<p class="tm-empty">&gt; the vault is empty.</p>';
-    return `<div class="tm-panel"><table class="tm-table"><thead><tr><th>QUEST</th><th>SEALED</th><th>WHY</th><th>LAST STATE</th><th></th></tr></thead><tbody>
+    return `<table class="tm-table"><thead><tr><th>QUEST</th><th>SEALED</th><th>WHY</th><th>LAST STATE</th><th></th></tr></thead><tbody>
       ${arch.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.archivedAt ?? '')}</td><td>${esc(p.archiveReason || '—')}</td><td>${esc(p.lastStopped || '—')}</td><td><button class="tm-btn sm" data-unarch="${esc(p.id)}">UNSEAL</button></td></tr>`).join('')}
-    </tbody></table></div>`;
+    </tbody></table>`;
   }
 
   private usageHTML(): string {
     const u = this.state.usage;
-    if (!u) return '<p class="tm-empty">&gt; no usage readings yet.</p>';
+    if (!u) return '<p class="tm-empty">&gt; no mana readings yet.</p>';
     return `<div class="tm-usage">
       ${u.forecast ? `<p class="tm-warn">⚠ ${esc(u.forecast)}</p>` : ''}
-      <div class="tm-panel"><div class="tm-h">CLAUDE USAGE <span class="dim">${esc(u.plan ?? '')}</span></div>
-        <div class="tm-upair">
-          <div><div class="dim">CURRENT SESSION</div><div class="big">${u.session.pct}%</div>${bar(u.session.pct, 28)}<div class="dim">resets ${esc(u.session.resets)}</div></div>
-          <div><div class="dim">THIS WEEK</div><div class="big">${u.week.pct}%</div>${bar(u.week.pct, 28)}<div class="dim">resets ${esc(u.week.resets)}</div></div>
-        </div></div>
-      <div class="tm-panel"><div class="tm-h">THIS WEEK BY PRODUCT</div>
-        ${u.byProduct.map((r) => `<div class="tm-urow"><span>${esc(r.name)}</span>${bar(r.pct, 30)}<span>${r.pct}%</span></div>`).join('')}</div>
+      <div class="tm-upair">
+        <div class="tm-ucard"><div class="tm-uhead">${icon('mana', 28)}<span>CURRENT SESSION</span></div><div class="big">${u.session.pct}%</div>${meter(u.session.pct, 'lg')}<div class="dim">resets ${esc(u.session.resets)}</div></div>
+        <div class="tm-ucard"><div class="tm-uhead">${icon('mana', 28)}<span>THIS WEEK</span></div><div class="big">${u.week.pct}%</div>${meter(u.week.pct, 'lg')}<div class="dim">resets ${esc(u.week.resets)}${u.plan ? ` · ${esc(u.plan)} plan` : ''}</div></div>
+      </div>
+      <div class="tm-ucard"><div class="tm-uhead"><span>THIS WEEK BY PRODUCT</span></div>
+        ${u.byProduct.map((r) => `<div class="tm-urow"><span>${esc(r.name)}</span>${meter(r.pct)}<span>${r.pct}%</span></div>`).join('')}</div>
       <p class="dim">captured ${esc(agoTime(u.capturedAt))} · ${esc(fmtDate(u.capturedAt))}</p>
     </div>`;
   }
 
-  private renderRail(): void {
-    const el = this.$('.tm-rail');
-    if (!el) return;
+  private renderSide(): void {
+    const set = (id: SideWin, html: string) => {
+      const el = this.$(`[data-side="${id}"]`);
+      if (el) el.innerHTML = html;
+    };
     const pool = this.state.notes.filter((n) => n.remind).sort((a, b) => a.id.localeCompare(b.id));
     const dayIdx = Math.floor(Date.now() / 864e5);
     const rem = pool.length ? pool[(((dayIdx + this.reminderOffset) % pool.length) + pool.length) % pool.length] : undefined;
+    set('omen', `${rem ? `<p class="tm-omen">“${esc(rem.text)}”</p><p class="dim">— ${esc(rem.topic || 'General')}</p>` : '<p class="dim">no scrolls marked for the daily omen.</p>'}
+      <button class="tm-btn sm" data-act="next-rem">ANOTHER ↻</button>`);
     const w = this.weather;
+    set('sky', w ? `<div class="tm-wxbig"><span class="g">${WX[w.kind].glyph}</span><b>${Math.round(w.temp)}°</b><span>${WX[w.kind].text}<em>Amsterdam · wind ${Math.round(w.wind)} km/h${w.live ? '' : ' · offline'}</em></span></div>
+      <div class="tm-wxrow"><span>TODAY</span><span>${WX[w.today.kind].glyph}</span><span>${Math.round(w.today.max)}° / ${Math.round(w.today.min)}°</span><span>${Math.round(w.today.rainChance)}% rain</span></div>
+      <div class="tm-wxrow"><span>TMRW</span><span>${WX[w.tomorrow.kind].glyph}</span><span>${Math.round(w.tomorrow.max)}° / ${Math.round(w.tomorrow.min)}°</span><span>${Math.round(w.tomorrow.rainChance)}% rain</span></div>` : '<p class="dim">no signal from the sky.</p>');
     const sch = this.state.schedule;
     const now = Date.now();
     const dayKey = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' }).format(d);
     const today = dayKey(new Date());
     const tomorrow = dayKey(new Date(now + 864e5));
     let last = '';
-    const events = (sch?.events ?? []).filter((e) => Date.parse(e.start) > now - 3600_000).sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).slice(0, 6).map((e) => {
+    const events = (sch?.events ?? []).filter((e) => Date.parse(e.start) > now - 3600_000).sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).slice(0, 5).map((e) => {
       const d = new Date(e.start);
       const k = dayKey(d);
       const label = k === today ? 'TODAY' : k === tomorrow ? 'TOMORROW' : new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', weekday: 'short', day: 'numeric', month: 'short' }).format(d).toUpperCase();
@@ -457,69 +537,79 @@ export class Terminal {
       const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
       return `${head}<div class="tm-ev"><span>${time}</span><span>${esc(e.title)}${e.location ? `<em>${esc(e.location)}</em>` : ''}</span></div>`;
     }).join('');
-    const feed = [...this.state.projects].filter((p) => p.updatedAt).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 4);
-    el.innerHTML = `
-      <section class="tm-panel tm-omen">
-        <div class="tm-h">TODAY'S OMEN <button class="tm-ico" data-act="next-rem" title="Another reminder">↻</button></div>
-        ${rem ? `<p class="tm-omentext">${esc(rem.text)}</p>${rem.topic ? `<p class="dim">— ${esc(rem.topic)}</p>` : ''}` : '<p class="dim">no reminders flagged. mark a scroll “daily”.</p>'}
-      </section>
-      <section class="tm-panel">
-        <div class="tm-h">SKY · AMSTERDAM</div>
-        ${w ? `<div class="tm-wxbig"><span class="g">${WX[w.kind].glyph}</span><b>${Math.round(w.temp)}°</b><span>${WX[w.kind].text}<em>wind ${Math.round(w.wind)} km/h${w.live ? '' : ' · offline'}</em></span></div>
-          <div class="tm-wxrow"><span>TODAY</span><span>${WX[w.today.kind].glyph}</span><span>${Math.round(w.today.max)}° / ${Math.round(w.today.min)}°</span><span>${Math.round(w.today.rainChance)}% rain</span></div>
-          <div class="tm-wxrow"><span>TMRW</span><span>${WX[w.tomorrow.kind].glyph}</span><span>${Math.round(w.tomorrow.max)}° / ${Math.round(w.tomorrow.min)}°</span><span>${Math.round(w.tomorrow.rainChance)}% rain</span></div>` : '<p class="dim">no signal</p>'}
-      </section>
-      <section class="tm-panel">
-        <div class="tm-h">LEDGER · AMSTERDAM</div>
-        ${events || '<p class="dim">no entries.</p>'}
-        ${sch ? `<p class="dim tm-src">${sch.source === 'sample' ? 'sample entries · fills from the Claude schedule' : `synced ${esc(agoTime(sch.capturedAt))}`}</p>` : ''}
-      </section>
-      <section class="tm-panel">
-        <div class="tm-h">RECENT ACTIVITY</div>
-        ${feed.map((p) => `<button class="tm-feed" data-open="${esc(p.id)}"><span class="dot" style="--c:${COLORS[p.color] ?? AREA_COLOR[p.category]}"></span><span>${esc(p.name)}</span><em>${esc(agoTime(p.updatedAt))}</em></button>`).join('')}
-      </section>`;
+    set('ledger', `${events || '<p class="dim">no entries.</p>'}${sch ? `<p class="dim tm-src">${sch.source === 'sample' ? 'sample entries · filled by the Claude schedule' : `synced ${esc(agoTime(sch.capturedAt))}`}</p>` : ''}`);
+    const feed = [...this.state.projects].filter((p) => p.updatedAt).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 5);
+    set('log', feed.map((p) => `<button class="tm-feed" data-open="${esc(p.id)}"><span class="dot" style="--c:${COLORS[p.color] ?? AREA_COLOR[p.category]}"></span><span>${esc(p.name)}</span><em>${esc(agoTime(p.updatedAt))}</em></button>`).join(''));
+    this.root.querySelectorAll<HTMLElement>('.tm-sidewin').forEach((w) => w.classList.toggle('min', this.minimized.has(w.dataset.win as SideWin)));
+  }
+
+  private renderTasks(): void {
+    const el = this.$('.tm-tasks');
+    if (!el) return;
+    const ac = { you: 0, waiting: 0, fine: 0 };
+    this.live().forEach((p) => ac[attentionOf(p)]++);
+    el.innerHTML = `${[...this.minimized].map((id) => {
+      const s = SIDE.find((x) => x.id === id)!;
+      return `<button class="tm-task" data-restore="${id}" title="Restore ${s.file}">${icon(s.icon, 14)}${s.file}</button>`;
+    }).join('')}
+      <span class="tm-tstat you" title="Need you">! ${ac.you}</span><span class="tm-tstat wait" title="Waiting">◷ ${ac.waiting}</span><span class="tm-tstat fine" title="Steady">✓ ${ac.fine}</span>`;
   }
 
   // ---------------------------------------------------------------------------
-  // Drawer (inspect / configure / scroll)
+  // Modal windows (inspect / configure / scroll)
 
-  private openDrawer(d: Drawer): void {
-    this.drawer = d;
-    if (d.kind === 'edit') {
-      const p = d.id ? this.state.projects.find((x) => x.id === d.id) : undefined;
+  private openModal(m: Modal): void {
+    const wasOpen = !!this.modal;
+    this.modal = m;
+    if (m.kind === 'edit') {
+      const p = m.id ? this.state.projects.find((x) => x.id === m.id) : undefined;
       this.pickedColor = p?.color ?? '';
     }
-    this.renderDrawer();
-    const el = this.$<HTMLElement>('.tm-drawer')!;
-    el.classList.add('open');
-    el.setAttribute('aria-hidden', 'false');
-    this.$('.tm-scrim')!.classList.add('open');
-    window.setTimeout(() => (el.querySelector('[autofocus]') as HTMLElement | null ?? el.querySelector('button, input, textarea') as HTMLElement | null)?.focus(), 120);
-  }
-
-  private closeDrawer(): void {
-    this.drawer = undefined;
-    const el = this.$<HTMLElement>('.tm-drawer')!;
-    el.classList.remove('open');
-    el.setAttribute('aria-hidden', 'true');
-    this.$('.tm-scrim')!.classList.remove('open');
-  }
-
-  private renderDrawer(): void {
-    const el = this.$<HTMLElement>('.tm-drawer');
-    const d = this.drawer;
-    if (!el || !d) return;
-    if (d.kind === 'inspect') {
-      const p = this.state.projects.find((x) => x.id === d.id);
-      if (!p) return this.closeDrawer();
-      el.innerHTML = this.inspectHTML(p);
-    } else if (d.kind === 'edit') {
-      const p = d.id ? this.state.projects.find((x) => x.id === d.id) : undefined;
-      el.innerHTML = this.editHTML(p, d.prefill);
-    } else {
-      const n = d.id ? this.state.notes.find((x) => x.id === d.id) : undefined;
-      el.innerHTML = this.noteHTML(n, d.prefill);
+    this.renderModal();
+    const wrap = this.$<HTMLElement>('.tm-modalwrap')!;
+    wrap.classList.add('open');
+    if (!wasOpen) {
+      wrap.classList.remove('pop');
+      void wrap.offsetWidth;
+      wrap.classList.add('pop');
     }
+    this.$('.tm-scrim')!.classList.add('open');
+    feedback('open');
+    window.setTimeout(() => (wrap.querySelector<HTMLElement>('[autofocus]') ?? wrap.querySelector<HTMLElement>('.tm-modal button, .tm-modal input, .tm-modal textarea'))?.focus(), 160);
+  }
+
+  private closeModal(silent = false): void {
+    if (!this.modal) return;
+    this.modal = undefined;
+    this.$<HTMLElement>('.tm-modalwrap')!.classList.remove('open', 'pop');
+    this.$('.tm-scrim')!.classList.remove('open');
+    if (!silent) feedback('close');
+  }
+
+  private renderModal(): void {
+    const wrap = this.$<HTMLElement>('.tm-modalwrap');
+    const m = this.modal;
+    if (!wrap || !m) return;
+    if (m.kind === 'inspect') {
+      const p = this.state.projects.find((x) => x.id === m.id);
+      if (!p) return this.closeModal(true);
+      wrap.innerHTML = this.inspectHTML(p);
+    } else if (m.kind === 'edit') {
+      const p = m.id ? this.state.projects.find((x) => x.id === m.id) : undefined;
+      wrap.innerHTML = this.editHTML(p, m.prefill);
+    } else {
+      const n = m.id ? this.state.notes.find((x) => x.id === m.id) : undefined;
+      wrap.innerHTML = this.noteHTML(n, m.prefill);
+    }
+  }
+
+  private modalWin(title: string, iconName: IconName, color: string, body: string, foot: string): string {
+    return `<section class="tm-win tm-modal" style="--c:${color}" role="dialog" aria-label="${esc(title)}">
+      <header class="tm-wbar"><span class="tm-wicon">${icon(iconName, 14)}</span><span class="tm-wtitle">${esc(title)}</span><span class="tm-wstripes"></span>
+        <span class="tm-wctrls"><button class="tm-wbtn" data-act="close-modal" aria-label="Close">×</button></span></header>
+      <div class="tm-wbody tm-mbody">${body}</div>
+      <footer class="tm-mfoot">${foot}</footer>
+    </section>`;
   }
 
   private inspectHTML(p: BoardProject): string {
@@ -532,7 +622,7 @@ export class Terminal {
     let ghHTML = '';
     if (slug) {
       const issues = gh?.openIssues;
-      ghHTML = `<div class="tm-ghbox"><div class="tm-flabel">GITHUB · ${esc(slug)}${issues ? ` <span>${issues.length} open</span>` : ''}</div>
+      ghHTML = `<div class="tm-ghbox"><div class="tm-flabel">GITHUB · ${esc(slug)}${issues ? `<span>${issues.length} open</span>` : ''}</div>
         ${issues ? (issues.length ? `<ul>${issues.slice(0, 12).map((i) => `<li><a href="${okUrl(i.url) ? esc(i.url) : '#'}" target="_blank" rel="noopener noreferrer"><b>#${esc(i.number)}</b> ${esc(i.title)}</a>${i.labels?.length ? `<em>${esc(i.labels.slice(0, 2).join(', '))}</em>` : ''}</li>`).join('')}</ul>` : '<p class="dim">no open issues. well met.</p>') : '<p class="dim">issues appear once GitHub is connected.</p>'}
         ${gh?.commits?.length ? `<div class="tm-flabel" style="margin-top:10px">LATEST ON MAIN</div><ul>${gh.commits.slice(0, 3).map((c) => `<li><a href="${okUrl(c.url) ? esc(c.url) : '#'}" target="_blank" rel="noopener noreferrer"><b>${esc(c.sha.slice(0, 7))}</b> ${esc(c.message.split('\n')[0])}</a><em>${esc(agoTime(c.date))}</em></li>`).join('')}</ul>` : ''}
         ${typeof gh?.openPRs === 'number' ? `<p class="dim">${gh.openPRs} open PR${gh.openPRs === 1 ? '' : 's'}</p>` : ''}
@@ -540,62 +630,61 @@ export class Terminal {
     } else if (p.category === 'code') {
       ghHTML = '<div class="tm-ghbox"><div class="tm-flabel">GITHUB</div><p class="dim">add the repo URL in ⚙ configure to see open issues here.</p></div>';
     }
-    return `<div class="tm-dhead" style="--c:${col}"><div><div class="tm-dkicker">INSPECT</div><h2>${esc(p.name)}</h2></div>
-        <div class="tm-dbtns"><button class="tm-btn" data-edit="${esc(p.id)}">⚙ CONFIGURE</button><button class="tm-ico" data-act="close-drawer" aria-label="Close">✕</button></div></div>
-      <div class="tm-dbody">
-        <div class="tm-att ${A.cls} big"><span>${A.glyph}</span>${A.label}</div>
-        ${a === 'waiting' ? sec('WAITING ON', p.waitingOn, '—') : ''}
-        ${sec('WHAT IT NEEDS FROM YOU', p.nextAction, 'nothing set')}
-        ${sec('WHERE I STOPPED', p.lastStopped, '—')}
-        ${ghHTML}
-        ${p.notes ? sec('NOTES', p.notes, '') : ''}
-        <p class="dim">${esc(AREAS[p.category])} · updated ${esc(agoTime(p.updatedAt)) || 'never'}${p.updatedBy ? ` by ${esc(p.updatedBy)}` : ''}${p.updatedAt ? ` · ${esc(fmtDate(p.updatedAt))}` : ''}</p>
-      </div>
-      <div class="tm-dfoot">${okUrl(p.claudeUrl) ? `<a class="tm-btn primary" href="${esc(p.claudeUrl)}" target="_blank" rel="noopener noreferrer">JUMP IN ▸</a>` : '<span class="dim">no Claude link yet — add one in ⚙ configure.</span>'}
-        ${okUrl(p.repoUrl) && !slug ? `<a class="tm-btn" href="${esc(p.repoUrl)}" target="_blank" rel="noopener noreferrer">LINK ↗</a>` : ''}</div>`;
+    const heat = Math.round(heatOf(p) * 100);
+    const body = `<div class="tm-ihero"><div class="tm-ticon">${icon(AREA_ICON[p.category], 72, col)}</div>
+        <div><h2 style="color:${col}">${esc(p.name)}</h2><div class="tm-att ${A.cls} big"><span>${A.glyph}</span>${A.label}</div>
+        <div class="tm-iheat"><span class="dim">HEAT</span>${meter(heat, 'heat')}<span class="dim">${heat}%</span></div></div></div>
+      ${a === 'waiting' ? sec('WAITING ON', p.waitingOn, '—') : ''}
+      ${sec('WHAT IT NEEDS FROM YOU', p.nextAction, 'nothing set')}
+      ${sec('WHERE I STOPPED', p.lastStopped, '—')}
+      ${ghHTML}
+      ${p.notes ? sec('NOTES', p.notes, '') : ''}
+      <p class="dim">${esc(AREAS[p.category])} · updated ${esc(agoTime(p.updatedAt)) || 'never'}${p.updatedBy ? ` by ${esc(p.updatedBy)}` : ''}${p.updatedAt ? ` · ${esc(fmtDate(p.updatedAt))}` : ''}</p>`;
+    const foot = `<button class="tm-btn" data-edit="${esc(p.id)}">⚙ CONFIGURE</button>
+      <span class="grow"></span>
+      ${okUrl(p.repoUrl) && !slug ? `<a class="tm-btn" href="${esc(p.repoUrl)}" target="_blank" rel="noopener noreferrer">LINK ↗</a>` : ''}
+      ${okUrl(p.claudeUrl) ? `<a class="tm-btn primary" href="${esc(p.claudeUrl)}" target="_blank" rel="noopener noreferrer">JUMP IN ▸</a>` : '<span class="dim">no Claude link yet</span>'}`;
+    return this.modalWin(`INSPECT — ${fileName(p.name)}.QST`, AREA_ICON[p.category], col, body, foot);
   }
 
   private editHTML(p: BoardProject | undefined, prefill = ''): string {
     const v = p ?? { name: prefill, category: 'life' as Area, attention: '' as const, lastStopped: '', nextAction: '', waitingOn: '', claudeUrl: '', repoUrl: '', notes: '', color: '' };
     const opt = (val: string, label: string, cur: string) => `<option value="${val}" ${val === cur ? 'selected' : ''}>${label}</option>`;
-    return `<div class="tm-dhead"><div><div class="tm-dkicker">${p ? 'CONFIGURE' : 'NEW QUEST'}</div><h2>${esc(p?.name ?? 'Untitled quest')}</h2></div>
-        <div class="tm-dbtns"><button class="tm-ico" data-act="close-drawer" aria-label="Close">✕</button></div></div>
-      <form class="tm-dbody tm-form" data-form="project">
+    const body = `<form class="tm-form" data-form="project">
         <label>NAME<input name="name" required value="${esc(v.name)}" ${p ? '' : 'autofocus'} /></label>
-        <label>AREA<select name="category">${(Object.keys(AREAS) as Area[]).map((k) => opt(k, AREAS[k], v.category)).join('')}</select></label>
+        <div class="tm-frow"><label>AREA<select name="category">${(Object.keys(AREAS) as Area[]).map((k) => opt(k, AREAS[k], v.category)).join('')}</select></label>
+          <label>ATTENTION<select name="attention">${opt('', 'Auto (from fields)', v.attention)}${opt('you', 'Needs you', v.attention)}${opt('waiting', 'Waiting on someone', v.attention)}${opt('fine', 'Steady', v.attention)}</select></label></div>
         <div><div class="tm-flabel">COLOUR</div><div class="tm-swatches">
-          <button type="button" class="tm-sw none ${this.pickedColor ? '' : 'on'}" data-color="" title="Area default">✕</button>
-          ${Object.entries(COLORS).map(([k, c]) => `<button type="button" class="tm-sw ${this.pickedColor === k ? 'on' : ''}" data-color="${k}" title="${k}" style="--c:${c}"></button>`).join('')}</div></div>
+          <button type="button" class="tm-sw none ${this.pickedColor ? '' : 'on'}" data-color="" title="Area default" aria-label="Area default colour">✕</button>
+          ${Object.entries(COLORS).map(([k, c]) => `<button type="button" class="tm-sw ${this.pickedColor === k ? 'on' : ''}" data-color="${k}" title="${k}" aria-label="${k}" style="--c:${c}"></button>`).join('')}</div></div>
         <label>WHERE I STOPPED<textarea name="lastStopped" placeholder="the exact spot, so returning takes 30 seconds">${esc(v.lastStopped)}</textarea></label>
-        <label>WHAT IT NEEDS FROM YOU<textarea name="nextAction" placeholder="why this plate needs you (shown on the card)" ${p ? 'autofocus' : ''}>${esc(v.nextAction)}</textarea></label>
-        <label>ATTENTION<select name="attention">${opt('', 'Auto (from fields)', v.attention)}${opt('you', 'Needs you', v.attention)}${opt('waiting', 'Waiting on someone', v.attention)}${opt('fine', 'Ticking along', v.attention)}</select></label>
+        <label>WHAT IT NEEDS FROM YOU<textarea name="nextAction" placeholder="why this plate needs you (shown on the tile)" ${p ? 'autofocus' : ''}>${esc(v.nextAction)}</textarea></label>
         <label>WAITING ON<input name="waitingOn" placeholder="person, reply, event… (optional)" value="${esc(v.waitingOn)}" /></label>
-        <label>CLAUDE LINK<input name="claudeUrl" placeholder="https://claude.ai/…" value="${esc(v.claudeUrl)}" /></label>
-        <label>REPO / OTHER LINK<input name="repoUrl" placeholder="https://github.com/…" value="${esc(v.repoUrl)}" /></label>
+        <div class="tm-frow"><label>CLAUDE LINK<input name="claudeUrl" placeholder="https://claude.ai/…" value="${esc(v.claudeUrl)}" /></label>
+          <label>REPO / OTHER LINK<input name="repoUrl" placeholder="https://github.com/…" value="${esc(v.repoUrl)}" /></label></div>
         <label>NOTES<textarea name="notes" placeholder="context">${esc(v.notes)}</textarea></label>
         ${p?.updatedAt ? `<p class="dim">last updated ${esc(fmtDate(p.updatedAt))} (${esc(agoTime(p.updatedAt))})${p.updatedBy ? ` by ${esc(p.updatedBy)}` : ''}</p>` : ''}
         <button type="submit" hidden></button>
-      </form>
-      <div class="tm-dfoot">
-        <div>${p ? `<button class="tm-btn danger" data-act="archive" data-id="${esc(p.id)}">ARCHIVE</button><button class="tm-btn ghost danger" data-act="delete" data-id="${esc(p.id)}">DELETE</button>` : ''}</div>
-        <button class="tm-btn primary" data-act="save-project" data-id="${esc(p?.id ?? '')}">SAVE ▸</button>
-      </div>`;
+      </form>`;
+    const foot = `${p ? `<button class="tm-btn danger" data-act="archive" data-id="${esc(p.id)}">SEAL IN VAULT</button><button class="tm-btn ghost danger" data-act="delete" data-id="${esc(p.id)}">DELETE</button>` : ''}
+      <span class="grow"></span><span class="dim tm-hint">ctrl+↵</span>
+      <button class="tm-btn primary" data-act="save-project" data-id="${esc(p?.id ?? '')}">${p ? 'SAVE' : 'ACCEPT QUEST'} ▸</button>`;
+    return this.modalWin(p ? `CONFIGURE — ${fileName(p.name)}.QST` : 'NEW_QUEST.QST', p ? AREA_ICON[p.category] : 'scroll', p ? (COLORS[p.color] ?? AREA_COLOR[p.category]) : 'var(--g)', body, foot);
   }
 
   private noteHTML(n: BoardNote | undefined, prefill = ''): string {
     const topics = [...new Set(this.state.notes.map((x) => x.topic).filter(Boolean))];
-    return `<div class="tm-dhead"><div><div class="tm-dkicker">${n ? 'EDIT SCROLL' : 'NEW SCROLL'}</div><h2>${esc(n?.topic || 'Scroll')}</h2></div>
-        <div class="tm-dbtns"><button class="tm-ico" data-act="close-drawer" aria-label="Close">✕</button></div></div>
-      <form class="tm-dbody tm-form" data-form="note">
+    const body = `<form class="tm-form" data-form="note">
         <label>TOPIC<input name="topic" list="tm-topics" placeholder="e.g. Mindset, Work" value="${esc(n?.topic ?? (this.topic !== 'all' ? this.topic : ''))}" /></label>
         <datalist id="tm-topics">${topics.map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
-        <label>NOTE<textarea name="text" required autofocus style="min-height:140px" placeholder="something to remember or reflect on">${esc(n?.text ?? prefill)}</textarea></label>
+        <label>SCROLL<textarea name="text" required autofocus style="min-height:150px" placeholder="something to remember or reflect on">${esc(n?.text ?? prefill)}</textarea></label>
         <label class="check"><input type="checkbox" name="remind" ${n ? (n.remind ? 'checked' : '') : 'checked'} /> include in the daily omen</label>
         <label class="check"><input type="checkbox" name="pinned" ${n?.pinned ? 'checked' : ''} /> pin to top</label>
         <button type="submit" hidden></button>
-      </form>
-      <div class="tm-dfoot"><div>${n ? `<button class="tm-btn ghost danger" data-act="delete-note" data-id="${esc(n.id)}">DELETE</button>` : ''}</div>
-        <button class="tm-btn primary" data-act="save-note" data-id="${esc(n?.id ?? '')}">SAVE ▸</button></div>`;
+      </form>`;
+    const foot = `${n ? `<button class="tm-btn ghost danger" data-act="delete-note" data-id="${esc(n.id)}">BURN SCROLL</button>` : ''}<span class="grow"></span>
+      <button class="tm-btn primary" data-act="save-note" data-id="${esc(n?.id ?? '')}">SAVE ▸</button>`;
+    return this.modalWin(n ? `${fileName(n.topic || 'SCROLL')}.TXT` : 'NEW_SCROLL.TXT', 'scroll', 'var(--amber)', body, foot);
   }
 
   // ---------------------------------------------------------------------------
@@ -607,66 +696,99 @@ export class Terminal {
     const val = (k: string) => (f.elements.namedItem(k) as HTMLInputElement).value.trim();
     const name = val('name');
     if (!name) {
+      this.shake(this.$('.tm-modal'));
       (f.elements.namedItem('name') as HTMLInputElement).focus();
       return;
     }
     for (const k of ['claudeUrl', 'repoUrl']) {
       if (val(k) && !okUrl(val(k))) {
-        this.toast('links must start with https://');
+        this.shake(this.$('.tm-modal'));
+        this.say('> the rune is malformed: links must start with https://');
         (f.elements.namedItem(k) as HTMLInputElement).focus();
         return;
       }
     }
+    const before = id ? this.state.projects.find((p) => p.id === id) : undefined;
     const data: Partial<BoardProject> & { name: string } = {
       name, category: val('category') as Area, attention: val('attention') as BoardProject['attention'], lastStopped: val('lastStopped'),
       nextAction: val('nextAction'), waitingOn: val('waitingOn'), claudeUrl: val('claudeUrl'), repoUrl: val('repoUrl'), notes: val('notes'), color: this.pickedColor,
     };
     const nid = await this.store.saveProject(data, id || undefined);
-    this.closeDrawer();
-    this.toast('saved');
-    this.say(id ? `> the quest log of ${name} is amended.` : `> a new quest begins: ${name}.`);
-    if (!id) this.openDrawer({ kind: 'inspect', id: nid });
+    this.closeModal(true);
+    if (!id) {
+      this.toast('NEW QUEST ACCEPTED', name, AREA_ICON[data.category ?? 'life'], 'achieve');
+      this.say(`> a new quest begins: ${name}.`);
+      this.openModal({ kind: 'inspect', id: nid });
+    } else {
+      const after = this.state.projects.find((p) => p.id === id);
+      const resolved = before && after && attentionOf(before) === 'you' && attentionOf(after) !== 'you';
+      if (resolved) this.toast('SUMMONS ANSWERED', `${name} is steady again`, 'd20', 'achieve');
+      else this.toast('QUEST LOG UPDATED', name, AREA_ICON[data.category ?? 'life']);
+      this.say(`> the quest log of ${name} is amended.`);
+    }
   }
 
   private arm(key: string, btn: HTMLElement, label: string): boolean {
     if (this.armed.has(key)) return true;
     const orig = btn.textContent ?? '';
     btn.textContent = label;
+    btn.classList.add('armed');
+    feedback('error');
     this.armed.set(key, window.setTimeout(() => {
       this.armed.delete(key);
       btn.textContent = orig;
+      btn.classList.remove('armed');
     }, 3000));
     return false;
   }
 
   private async onClick(e: MouseEvent): Promise<void> {
     const t = e.target as HTMLElement;
-    const btn = t.closest<HTMLElement>('[data-act],[data-view],[data-att],[data-area],[data-topic],[data-edit],[data-note],[data-promote],[data-rm],[data-unarch],[data-color],[data-open]');
-    if (t.closest('a')) return;
-    if (t.classList.contains('tm-scrim')) return this.closeDrawer();
+    if (t.closest('a')) {
+      feedback('tap');
+      return;
+    }
+    if (t.classList.contains('tm-scrim')) return this.closeModal();
+    const btn = t.closest<HTMLElement>('[data-act],[data-view],[data-att],[data-area],[data-topic],[data-edit],[data-note],[data-promote],[data-rm],[data-unarch],[data-color],[data-open],[data-wctl],[data-restore]');
     if (!btn) {
-      const card = t.closest<HTMLElement>('.tm-card');
-      if (card) this.openDrawer({ kind: 'inspect', id: card.dataset.id! });
+      const tile = t.closest<HTMLElement>('.tm-tile');
+      if (tile) {
+        tile.classList.add('pressed');
+        window.setTimeout(() => tile.classList.remove('pressed'), 160);
+        this.openModal({ kind: 'inspect', id: tile.dataset.id! });
+      }
       return;
     }
     const d = btn.dataset;
+    if (!d.act || !['save-project', 'save-note', 'archive', 'delete', 'delete-note', 'exit', 'enter'].includes(d.act)) feedback('tap');
+    if (d.wctl) return this.windowControl(d.wctl, d.target!);
+    if (d.restore) {
+      this.minimized.delete(d.restore as SideWin);
+      this.renderSide();
+      this.renderTasks();
+      const w = this.$<HTMLElement>(`[data-win="${d.restore}"]`);
+      w?.classList.remove('restore');
+      void w?.offsetWidth;
+      w?.classList.add('restore');
+      return;
+    }
     if (d.view) return this.go(d.view as View);
     if (d.att !== undefined) {
       this.att = this.att === d.att ? '' : (d.att as AttentionKey);
       this.view = 'quests';
-      return this.renderDynamic();
+      return this.renderMain();
     }
     if (d.area) {
       this.area = d.area as Area | 'all';
-      return this.renderDynamic();
+      return this.renderMain();
     }
     if (d.topic) {
       this.topic = d.topic;
-      return this.renderDynamic();
+      return this.renderMain();
     }
-    if (d.edit) return this.openDrawer({ kind: 'edit', id: d.edit });
-    if (d.open) return this.openDrawer({ kind: 'inspect', id: d.open });
-    if (d.note) return this.openDrawer({ kind: 'note', id: d.note });
+    if (d.edit) return this.openModal({ kind: 'edit', id: d.edit });
+    if (d.open) return this.openModal({ kind: 'inspect', id: d.open });
+    if (d.note) return this.openModal({ kind: 'note', id: d.note });
     if (d.color !== undefined) {
       this.pickedColor = d.color;
       this.root.querySelectorAll('.tm-sw').forEach((s) => s.classList.toggle('on', (s as HTMLElement).dataset.color === d.color));
@@ -676,44 +798,82 @@ export class Terminal {
       const items = [...this.state.inbox];
       const [it] = items.splice(Number(d.promote), 1);
       await this.store.setInbox(items);
-      this.say(`> the idea “${it.text}” takes shape as a quest.`);
-      return this.openDrawer({ kind: 'edit', prefill: it.text });
+      this.say(`> “${it.text}” leaves your pack and takes shape as a quest.`);
+      return this.openModal({ kind: 'edit', prefill: it.text });
     }
     if (d.rm !== undefined) {
       const items = [...this.state.inbox];
-      items.splice(Number(d.rm), 1);
+      const [it] = items.splice(Number(d.rm), 1);
       await this.store.setInbox(items);
-      return this.toast('removed');
+      return this.say(`> you discard “${it.text}”.`);
     }
     if (d.unarch) {
+      const p = this.state.projects.find((x) => x.id === d.unarch);
       await this.store.unarchive(d.unarch);
-      this.say('> a sealed quest returns to the board.');
-      return this.toast('back on the board');
+      this.toast('QUEST UNSEALED', p?.name ?? '', 'vault', 'achieve');
+      return;
     }
     switch (d.act) {
+      case 'enter': {
+        const b = this.$<HTMLElement>('.tm-boot');
+        b?.click();
+        return;
+      }
       case 'exit': return this.onExit();
-      case 'new': return this.openDrawer({ kind: 'edit' });
-      case 'new-note': return this.openDrawer({ kind: 'note' });
-      case 'close-drawer': return this.closeDrawer();
-      case 'next-rem': this.reminderOffset++; return this.renderRail();
+      case 'sound':
+        setMuted(!isMuted());
+        this.renderMenubar();
+        if (!isMuted()) feedback('success');
+        return;
+      case 'new': return this.openModal({ kind: 'edit' });
+      case 'new-note': return this.openModal({ kind: 'note' });
+      case 'close-modal': return this.closeModal();
+      case 'next-rem': this.reminderOffset++; return this.renderSide();
       case 'save-project': return this.saveProject(d.id ?? '');
       case 'save-note': return this.saveNote(d.id ?? '');
-      case 'archive':
-        if (!this.arm('archive', btn, 'REALLY ARCHIVE?')) return;
+      case 'archive': {
+        if (!this.arm('archive', btn, 'REALLY SEAL?')) return;
+        const p = this.state.projects.find((x) => x.id === d.id);
         await this.store.archive(d.id!);
-        this.closeDrawer();
-        this.say('> the quest is sealed in the vault.');
-        return this.toast('archived');
+        this.closeModal(true);
+        this.toast('SEALED IN THE VAULT', p?.name ?? '', 'vault');
+        return;
+      }
       case 'delete':
         if (!this.arm('delete', btn, 'REALLY DELETE?')) return;
         await this.store.deleteProject(d.id!);
-        this.closeDrawer();
-        return this.toast('deleted');
+        this.closeModal(true);
+        this.toast('QUEST ABANDONED', '', 'scroll', 'tap');
+        return;
       case 'delete-note':
-        if (!this.arm('delete-note', btn, 'REALLY DELETE?')) return;
+        if (!this.arm('delete-note', btn, 'REALLY BURN?')) return;
         await this.store.deleteNote(d.id!);
-        this.closeDrawer();
-        return this.toast('deleted');
+        this.closeModal(true);
+        this.toast('SCROLL BURNED', '', 'scroll', 'tap');
+        return;
+    }
+  }
+
+  private windowControl(ctl: string, target: string): void {
+    if (target === 'main') {
+      if (ctl === 'close' || ctl === 'min') return this.onExit();
+    } else if (ctl === 'min' || ctl === 'close') {
+      const w = this.$<HTMLElement>(`[data-win="${target}"]`);
+      w?.classList.add('minimizing');
+      feedback('close');
+      window.setTimeout(() => {
+        w?.classList.remove('minimizing');
+        this.minimized.add(target as SideWin);
+        this.renderSide();
+        this.renderTasks();
+      }, 220);
+      return;
+    }
+    if (ctl === 'max') {
+      this.maximized = this.maximized === target ? undefined : target;
+      this.root.querySelectorAll<HTMLElement>('.tm-win[data-win]').forEach((w) => w.classList.toggle('max', w.dataset.win === this.maximized));
+      this.$('.tm-desktop')!.classList.toggle('has-max', !!this.maximized);
+      feedback('open');
     }
   }
 
@@ -721,23 +881,33 @@ export class Terminal {
     const f = this.$<HTMLFormElement>('form[data-form="note"]');
     if (!f) return;
     const text = (f.elements.namedItem('text') as HTMLTextAreaElement).value.trim();
-    if (!text) return;
+    if (!text) return this.shake(this.$('.tm-modal'));
     await this.store.saveNote({
       text, topic: (f.elements.namedItem('topic') as HTMLInputElement).value.trim(),
       remind: (f.elements.namedItem('remind') as HTMLInputElement).checked, pinned: (f.elements.namedItem('pinned') as HTMLInputElement).checked,
     }, id || undefined);
-    this.closeDrawer();
-    this.toast('saved');
+    this.closeModal(true);
+    this.toast(id ? 'SCROLL REWRITTEN' : 'SCROLL WRITTEN', text.slice(0, 40), 'scroll');
   }
 
   private go(v: View): void {
+    if (this.view === v) return;
     this.view = v;
-    this.renderDynamic();
-    this.$<HTMLElement>('.tm-content')?.scrollTo({ top: 0 });
+    this.renderMain();
+    const c = this.$<HTMLElement>('.tm-content');
+    c?.scrollTo({ top: 0 });
+    c?.classList.remove('swap');
+    void c?.offsetWidth;
+    c?.classList.add('swap');
   }
 
   private onInput(e: Event): void {
     const t = e.target as HTMLInputElement;
+    const now = performance.now();
+    if (now - this.lastType > 40) {
+      feedback('type');
+      this.lastType = now;
+    }
     if (t.classList.contains('tm-search')) {
       this.q = t.value.trim();
       this.renderContent();
@@ -758,14 +928,14 @@ export class Terminal {
       case 'inbox': {
         const input = f.elements.namedItem('idea') as HTMLInputElement;
         const v = input.value.trim();
-        if (!v) return;
+        if (!v) return this.shake(f);
         await this.store.setInbox([...this.state.inbox, { text: v, added: new Date().toISOString().slice(0, 10) }]);
-        this.say(`> noted: “${v}”.`);
+        this.toast('ITEM STOWED', v.slice(0, 40), 'chest');
         this.$<HTMLInputElement>('form[data-form="inbox"] input')?.focus();
         return;
       }
-      case 'project': return this.saveProject((this.drawer as { id?: string })?.id ?? '');
-      case 'note': return this.saveNote((this.drawer as { id?: string })?.id ?? '');
+      case 'project': return this.saveProject((this.modal as { id?: string })?.id ?? '');
+      case 'note': return this.saveNote((this.modal as { id?: string })?.id ?? '');
     }
   }
 
@@ -779,60 +949,69 @@ export class Terminal {
     const [verb, ...rest] = line.split(/\s+/);
     const arg = rest.join(' ');
     const v = verb.toLowerCase();
-    this.say(`> ${line}`);
-    const viewAlias: Record<string, View> = { quests: 'quests', quest: 'quests', projects: 'quests', board: 'quests', scrolls: 'scrolls', notes: 'scrolls', inbox: 'inbox', ideas: 'inbox', vault: 'vault', archive: 'vault', archived: 'vault', mana: 'usage', usage: 'usage' };
-    if (v === 'help' || v === '?') return this.say('verbs: go <quests|scrolls|inbox|vault|mana> · find <text> · look <quest> · edit <quest> · new [name] · idea <text> · note <text> · seal <quest> · roll · clear · exit');
+    this.say(`C:\\QUESTS> ${line}`);
+    const viewAlias: Record<string, View> = { quests: 'quests', quest: 'quests', projects: 'quests', board: 'quests', scrolls: 'scrolls', notes: 'scrolls', inbox: 'inbox', inventory: 'inbox', inv: 'inbox', ideas: 'inbox', vault: 'vault', archive: 'vault', archived: 'vault', mana: 'usage', usage: 'usage' };
+    const fail = (msg: string) => {
+      this.shake(this.$('.tm-taskbar'));
+      this.say(msg);
+    };
+    if (v === 'help' || v === '?') { feedback('tap'); return this.say('verbs: go <quests|scrolls|inventory|vault|mana> · find · look · edit · new · idea · note · seal · roll · clear · exit'); }
     if (v === 'go' || v === 'cd' || viewAlias[v]) {
       const target = viewAlias[(v === 'go' || v === 'cd' ? arg : v).toLowerCase()];
-      if (!target) return this.say('> you cannot go that way.');
+      if (!target) return fail('> you cannot go that way.');
       this.go(target);
-      return this.say(`> you enter the ${target === 'usage' ? 'mana well' : target}.`);
+      return this.say(`> you enter the ${target === 'usage' ? 'mana well' : target === 'inbox' ? 'inventory' : target}.`);
     }
     if (v === 'find' || v === 'search' || v === 'grep') {
       this.q = arg;
       this.view = 'quests';
-      this.renderDynamic();
-      const n = this.$<HTMLElement>('.tm-content')?.querySelectorAll('.tm-card').length ?? 0;
+      this.renderMain();
+      const n = this.$<HTMLElement>('.tm-content')?.querySelectorAll('.tm-tile').length ?? 0;
       return this.say(`> ${n} quest${n === 1 ? '' : 's'} answer to “${arg}”.`);
     }
     if (v === 'look' || v === 'inspect' || v === 'cat' || v === 'open') {
       const p = this.find(arg);
-      if (!p) return this.say('> you see no such quest here.');
-      this.openDrawer({ kind: 'inspect', id: p.id });
+      if (!p) return fail('> you see no such quest here.');
+      this.openModal({ kind: 'inspect', id: p.id });
       return this.say(`> you unfurl the scroll of ${p.name}.`);
     }
     if (v === 'edit' || v === 'config' || v === 'configure') {
       const p = this.find(arg);
-      if (!p) return this.say('> you see no such quest here.');
-      return this.openDrawer({ kind: 'edit', id: p.id });
+      if (!p) return fail('> you see no such quest here.');
+      return this.openModal({ kind: 'edit', id: p.id });
     }
-    if (v === 'new' || v === 'quest') return this.openDrawer({ kind: 'edit', prefill: arg });
-    if (v === 'idea' || v === 'capture') {
-      if (!arg) return this.say('> an idea needs words.');
+    if (v === 'new' || v === 'quest') return this.openModal({ kind: 'edit', prefill: arg });
+    if (v === 'idea' || v === 'stow' || v === 'capture') {
+      if (!arg) return fail('> an idea needs words.');
       await this.store.setInbox([...this.state.inbox, { text: arg, added: new Date().toISOString().slice(0, 10) }]);
-      return this.say(`> you tuck “${arg}” into the inbox.`);
+      this.toast('ITEM STOWED', arg.slice(0, 40), 'chest');
+      return this.say(`> you tuck “${arg}” into your pack.`);
     }
     if (v === 'note' || v === 'scroll') {
-      if (!arg) return this.openDrawer({ kind: 'note' });
+      if (!arg) return this.openModal({ kind: 'note' });
       await this.store.saveNote({ text: arg, topic: 'General', remind: false, pinned: false });
-      return this.say('> a new scroll is written.');
+      this.toast('SCROLL WRITTEN', arg.slice(0, 40), 'scroll');
+      return;
     }
-    if (v === 'seal' || v === 'archive') {
+    if (v === 'seal') {
       const p = this.find(arg);
-      if (!p) return this.say('> you see no such quest here.');
+      if (!p) return fail('> you see no such quest here.');
       await this.store.archive(p.id);
-      return this.say(`> ${p.name} is sealed in the vault.`);
+      this.toast('SEALED IN THE VAULT', p.name, 'vault');
+      return;
     }
     if (v === 'roll') {
       const n = 1 + Math.floor(Math.random() * 20);
-      return this.say(`> the d20 tumbles… ${n}${n === 20 ? '. a natural twenty!' : n === 1 ? '. the dice frown upon you.' : '.'}`);
+      if (n === 20) this.toast('NATURAL TWENTY!', 'the dice favour you', 'd20', 'achieve');
+      else feedback(n === 1 ? 'error' : 'tap');
+      return this.say(`> the d20 tumbles… ${n}${n === 1 ? '. the dice frown upon you.' : '.'}`);
     }
     if (v === 'clear' || v === 'cls') {
       this.log = [];
       return this.say('');
     }
     if (v === 'exit' || v === 'quit' || v === 'logout') return this.onExit();
-    return this.say(`> “${verb}” is not a word the terminal knows. type help.`);
+    return fail(`> “${verb}” is not a word the terminal knows. type help.`);
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -840,7 +1019,8 @@ export class Terminal {
     const typing = /INPUT|TEXTAREA|SELECT/.test(t.tagName);
     if (e.key === 'Escape') {
       e.stopPropagation();
-      if (this.drawer) this.closeDrawer();
+      if (this.modal) this.closeModal();
+      else if (this.maximized) this.windowControl('max', this.maximized);
       else if (typing) (t as HTMLInputElement).blur();
       else this.onExit();
       return;
@@ -850,66 +1030,74 @@ export class Terminal {
       this.$<HTMLInputElement>('.tm-cmd input')?.focus();
       return;
     }
-    if (typing || this.drawer) {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && this.drawer) {
+    if (typing || this.modal) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && this.modal) {
         e.preventDefault();
-        if (this.drawer.kind === 'edit') void this.saveProject(this.drawer.id ?? '');
-        if (this.drawer.kind === 'note') void this.saveNote(this.drawer.id ?? '');
+        if (this.modal.kind === 'edit') void this.saveProject(this.modal.id ?? '');
+        if (this.modal.kind === 'note') void this.saveNote(this.modal.id ?? '');
       }
       return;
     }
     const v = VIEWS.find((x) => x.key === e.key);
-    if (v) return this.go(v.id);
+    if (v) {
+      feedback('tap');
+      return this.go(v.id);
+    }
     if (e.key === '/') {
       e.preventDefault();
       if (this.view !== 'quests') this.go('quests');
       this.$<HTMLInputElement>('.tm-search')?.focus();
       return;
     }
-    if (e.key === 'n') return this.openDrawer(this.view === 'scrolls' ? { kind: 'note' } : { kind: 'edit' });
-    const cards = [...this.root.querySelectorAll<HTMLElement>('.tm-card')];
-    const i = cards.indexOf(document.activeElement as HTMLElement);
-    if (e.key === 'j' || e.key === 'ArrowDown') {
+    if (e.key === 'n') return this.openModal(this.view === 'scrolls' ? { kind: 'note' } : { kind: 'edit' });
+    const tiles = [...this.root.querySelectorAll<HTMLElement>('.tm-tile')];
+    const i = tiles.indexOf(document.activeElement as HTMLElement);
+    const cols = Math.max(1, Math.round((this.$<HTMLElement>('.tm-tiles')?.clientWidth ?? 600) / 230));
+    const move = (to: number) => {
       e.preventDefault();
-      cards[Math.min(cards.length - 1, i + 1)]?.focus();
-    } else if (e.key === 'k' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      cards[Math.max(0, i - 1)]?.focus();
-    } else if (e.key === 'Enter' && i >= 0) {
-      this.openDrawer({ kind: 'inspect', id: cards[i].dataset.id! });
-    } else if (e.key === 'e' && i >= 0) {
-      this.openDrawer({ kind: 'edit', id: cards[i].dataset.id! });
-    }
+      const el = tiles[Math.max(0, Math.min(tiles.length - 1, to))];
+      if (el && el !== document.activeElement) {
+        el.focus();
+        feedback('type');
+      }
+    };
+    if (e.key === 'j' || e.key === 'ArrowRight') move(i + 1);
+    else if (e.key === 'k' || e.key === 'ArrowLeft') move(i - 1);
+    else if (e.key === 'ArrowDown') move(i < 0 ? 0 : i + cols);
+    else if (e.key === 'ArrowUp') move(i - cols);
+    else if (e.key === 'Enter' && i >= 0) this.openModal({ kind: 'inspect', id: tiles[i].dataset.id! });
+    else if (e.key === 'e' && i >= 0) this.openModal({ kind: 'edit', id: tiles[i].dataset.id! });
   }
 
   // ---------------------------------------------------------------------------
-  // Drag and drop (cards between areas, and area groups)
+  // Drag and drop (tiles between areas, and area groups)
 
   private onDragStart(e: DragEvent): void {
     const t = e.target as HTMLElement;
-    const card = t.closest<HTMLElement>('.tm-card');
+    const tile = t.closest<HTMLElement>('.tm-tile');
     const g = t.closest<HTMLElement>('[data-gdrag]');
-    if (card) {
-      this.dragId = card.dataset.id;
-      card.classList.add('dragging');
+    if (tile) {
+      this.dragId = tile.dataset.id;
+      tile.closest('.tm-tilewrap')?.classList.add('dragging');
     } else if (g) {
       this.dragGroup = g.dataset.gdrag as Area;
       g.closest('.tm-group')?.classList.add('dragging');
     }
+    feedback('tap');
     e.dataTransfer?.setData('text/plain', this.dragId ?? this.dragGroup ?? '');
     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
   }
 
   private onDragOver(e: DragEvent): void {
     if (this.dragId) {
-      const box = (e.target as HTMLElement).closest<HTMLElement>('.tm-cards');
+      const box = (e.target as HTMLElement).closest<HTMLElement>('.tm-tiles');
       if (!box) return;
       e.preventDefault();
-      const dragging = this.root.querySelector<HTMLElement>('.tm-card.dragging');
+      const dragging = this.root.querySelector<HTMLElement>('.tm-tilewrap.dragging');
       if (!dragging) return;
-      const after = [...box.querySelectorAll<HTMLElement>('.tm-card:not(.dragging)')].find((c) => {
+      const after = [...box.querySelectorAll<HTMLElement>('.tm-tilewrap:not(.dragging)')].find((c) => {
         const r = c.getBoundingClientRect();
-        return e.clientY < r.top + r.height / 2 && (e.clientX < r.right || e.clientY < r.top);
+        return e.clientY < r.bottom && e.clientX < r.left + r.width / 2;
       });
       box.querySelector('.tm-drop')?.remove();
       if (after) box.insertBefore(dragging, after);
@@ -925,28 +1113,24 @@ export class Terminal {
     }
   }
 
-  private async onDrop(e: DragEvent): Promise<void> {
-    e.preventDefault();
-  }
-
   private async onDragEnd(): Promise<void> {
     if (this.dragId) {
       this.dragId = undefined;
       const items: { id: string; category: Area; order: number }[] = [];
       let idx = 0;
-      this.root.querySelectorAll<HTMLElement>('.tm-cards').forEach((box) => {
-        box.querySelectorAll<HTMLElement>('.tm-card').forEach((c) => {
+      this.root.querySelectorAll<HTMLElement>('.tm-tiles').forEach((box) => {
+        box.querySelectorAll<HTMLElement>('.tm-tile').forEach((c) => {
           idx++;
           items.push({ id: c.dataset.id!, category: box.dataset.group as Area, order: idx * 10 });
         });
       });
       await this.store.reorder(items);
-      this.toast('order saved');
+      this.toast('QUEST LOG REORDERED', '', 'scroll', 'tap');
     } else if (this.dragGroup) {
       this.dragGroup = undefined;
       const groups = [...this.root.querySelectorAll<HTMLElement>('.tm-group[data-group]')].map((g) => g.dataset.group as Area);
       await this.store.setGroups(groups);
-      this.toast('group order saved');
+      this.toast('REALMS REARRANGED', '', 'scroll', 'tap');
     }
   }
 }
