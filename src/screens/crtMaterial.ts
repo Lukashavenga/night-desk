@@ -20,6 +20,10 @@ export interface CrtUniforms {
   uArtMix: { value: number };
   uArtXform: { value: Vector4 };
   uGlitch: { value: number };
+  /** 0 = crisp info tube, 1 = heavy broadcast scanlines + rolling hum bar. */
+  uScanStrength: { value: number };
+  /** On-screen height of the tube in pixels (set per frame), sizes the heavy scanlines. */
+  uScanPx: { value: number };
 }
 
 /**
@@ -29,6 +33,9 @@ export interface CrtUniforms {
  * - aperture-grille RGB mask (fades out when sub-pixel to avoid moiré)
  * - halation/bloom from blurred mips, slight R/B convergence error
  * - black-level glow, grain, flicker, rolling refresh band, power-on collapse
+ * - optional heavy "old TV" scanlines (uScanStrength) sized to the tube's on-screen height so
+ *   they stay visible from across the room, with a slow rolling hum bar
+ * - soft highlight shoulder so bright pages glow instead of blowing out
  * Output is HDR so the post bloom picks it up.
  */
 export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2, art?: Texture, artXform?: Vector4): ShaderMaterial & { uniforms: CrtUniforms } {
@@ -49,6 +56,8 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2, 
     uArtMix: { value: art ? 1 : 0 },
     uArtXform: { value: artXform ?? new Vector4(1, 1, 0, 0) },
     uGlitch: { value: 0 },
+    uScanStrength: { value: 0 },
+    uScanPx: { value: 400 },
   };
   return new ShaderMaterial({
     uniforms: uniforms as unknown as ShaderMaterial['uniforms'],
@@ -62,7 +71,7 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2, 
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
       uniform sampler2D uArt;
-      uniform float uArtMix, uGlitch;
+      uniform float uArtMix, uGlitch, uScanStrength, uScanPx;
       uniform vec4 uArtXform;
       uniform vec2 uTexSize;
       uniform float uTime, uBrightness, uEmissive, uPulse, uOn, uPowerT, uCurvature, uSeed, uHover;
@@ -83,6 +92,14 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2, 
         return 1.0 - smoothstep(-aa, aa, sd);
       }
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      // One coarse broadcast scanline profile: bright beam, near-black gap, wider when brighter.
+      float coarseLine(float y, float lum) {
+        float f = fract(y) - 0.5;
+        float w = mix(0.17, 0.3, clamp(lum * 1.4, 0.0, 1.0));
+        float b = exp(-f * f / (2.0 * w * w));
+        float aa = 1.0 - smoothstep(0.3, 0.55, fwidth(y));
+        return mix(1.0, mix(0.06, 1.0, b) * 1.55, aa);
+      }
 
       void main() {
         vec2 uv = barrel(vUv, uCurvature);
@@ -148,6 +165,17 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2, 
         float lineAA = 1.0 - smoothstep(0.3, 0.6, fwidth(ly));
         beam = mix(1.0, beam, lineAA * 0.9);
 
+        // Heavy scanlines: ~3.4px per line at the current view, snapped to octaves of 48 lines and
+        // crossfaded, so the lines stay locked to the picture while the camera zooms.
+        if (uScanStrength > 0.0) {
+          float target = max(uScanPx / 3.4, 40.0);
+          float oct = log2(target / 48.0);
+          float o0 = floor(oct);
+          float n0 = 48.0 * exp2(o0);
+          float cb = mix(coarseLine(suv.y * n0, lum), coarseLine(suv.y * n0 * 2.0, lum), smoothstep(0.25, 0.85, oct - o0));
+          beam = mix(beam, cb, uScanStrength);
+        }
+
         // Aperture grille: RGB phosphor stripes, one triad per texel column.
         float gx = suv.x * uTexSize.x * 3.0;
         float stripe = mod(floor(gx), 3.0);
@@ -162,10 +190,16 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2, 
         float flicker = 0.975 + 0.025 * sin(t * 59.0 + uSeed * 9.0);
         float grain = (hash(vUv * uTexSize + fract(t * 7.0) * 91.0) - 0.5) * 0.05;
 
-        vec3 col = sig * beam * grille;
+        // Rolling hum bar: a broad soft dark band crawling up the picture (heavy-scan tubes only).
+        float hum = sin((suv.y * 0.9 + t * 0.11 + uSeed) * 6.2832);
+        float humBar = 1.0 - uScanStrength * 0.22 * smoothstep(0.2, 1.0, hum);
+
+        vec3 col = sig * beam * grille * humBar;
         col += halo * 0.32;
         col += uTint * (0.028 + 0.11 * pulse);             // lit phosphor black level
-        col *= flicker * (1.0 + 0.06 * rollBand) * uBrightness * (1.0 + 0.6 * pulse);
+        col *= flicker * (1.0 + (0.06 + 0.12 * uScanStrength) * rollBand) * uBrightness * (1.0 + 0.6 * pulse);
+        // Soft shoulder: highlights roll off so white text glows rather than clipping.
+        col = col / (1.0 + col * 0.3);
         col += grain * uTint * 0.6;
         vec2 c = uv - 0.5;
         col *= 1.0 - dot(c, c) * 1.25;                    // tube edge falloff

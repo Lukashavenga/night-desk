@@ -1,6 +1,7 @@
 import {
   AdditiveBlending, BoxGeometry, CanvasTexture, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial,
-  MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, SRGBColorSpace, Shape, TorusGeometry,
+  MeshPhysicalMaterial, MeshStandardMaterial, NoColorSpace, PlaneGeometry, SRGBColorSpace, Shape, TorusGeometry, Vector2,
+  type BufferGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { crtDims, type CrtModel, type CrtVariant } from './layout';
@@ -16,79 +17,781 @@ const BASE: Record<CrtVariant, { color: string; rough: number; coat: number }> =
   black: { color: '#1b1a1d', rough: 0.36, coat: 0.35 },
 };
 
-/** Shared grime: yellowing blotches, scuffs, drips and darker edges (multiplied over the case colour). */
-let grimeTex: CanvasTexture | undefined;
-function grime(): CanvasTexture {
-  if (grimeTex) return grimeTex;
-  const c = document.createElement('canvas');
-  c.width = c.height = 512;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, 512, 512);
-  let s = 7;
-  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 70; i++) {
-    const x = r() * 512;
-    const y = r() * 512;
-    const rad = 20 + r() * 90;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
-    const warm = r() > 0.5;
-    g.addColorStop(0, warm ? 'rgba(150,120,70,0.13)' : 'rgba(60,50,40,0.1)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
-  }
-  for (let i = 0; i < 2600; i++) {
-    ctx.fillStyle = r() > 0.5 ? 'rgba(40,30,20,0.12)' : 'rgba(255,255,255,0.08)';
-    ctx.fillRect(r() * 512, r() * 512, 1 + r() * 2, 1 + r() * 2);
-  }
-  ctx.strokeStyle = 'rgba(40,30,20,0.12)';
-  for (let i = 0; i < 40; i++) {
-    ctx.lineWidth = 0.5 + r() * 1.5;
-    ctx.beginPath();
-    const x = r() * 512;
-    const y = r() * 512;
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + (r() - 0.5) * 60, y + (r() - 0.5) * 20);
-    ctx.stroke();
-  }
-  for (let i = 0; i < 18; i++) {
-    const x = r() * 512;
-    const y = r() * 300;
-    const g = ctx.createLinearGradient(x, y, x, y + 80 + r() * 140);
-    g.addColorStop(0, 'rgba(90,70,40,0.14)');
-    g.addColorStop(1, 'rgba(90,70,40,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x, y, 2 + r() * 4, 220);
-  }
-  const e = ctx.createRadialGradient(256, 256, 160, 256, 256, 380);
-  e.addColorStop(0, 'rgba(0,0,0,0)');
-  e.addColorStop(1, 'rgba(50,40,30,0.3)');
-  ctx.fillStyle = e;
-  ctx.fillRect(0, 0, 512, 512);
-  grimeTex = new CanvasTexture(c);
-  grimeTex.colorSpace = SRGBColorSpace;
-  grimeTex.wrapS = grimeTex.wrapT = RepeatWrapping;
-  return grimeTex;
+// ---------------------------------------------------------------------------------------------
+// Case weathering. Every tube gets its own seeded texture atlas (albedo + roughness + normal):
+// the shell and housing UVs are remapped so each box face owns a rectangle of the atlas, and
+// each face is painted in its own metres (front face: x right, y down from the top edge), so
+// wear lands where it would on a real set: yellowed tops, grime in seams and vents, chipped
+// corners, scuffs, scratches, greasy fingerprints by the knobs, sticker residue and a crack.
+
+type Rand = () => number;
+function mulberry(seed: number): Rand {
+  let a = (Math.imul(seed + 1, 2654435761) >>> 0) || 1;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-function caseMaterial(variant: CrtVariant, seed: number): MeshPhysicalMaterial {
+const ATLAS = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 512 : 1024;
+const PAD = 3;
+interface Rect { x: number; y: number; w: number; h: number }
+/** Atlas layout in 1024-px units. */
+const AT = {
+  front: { x: 0, y: 0, w: 600, h: 600 },
+  shellR: { x: 608, y: 0, w: 104, h: 600 },
+  shellL: { x: 720, y: 0, w: 104, h: 600 },
+  housR: { x: 832, y: 0, w: 192, h: 296 },
+  housL: { x: 832, y: 304, w: 192, h: 296 },
+  shellTop: { x: 0, y: 608, w: 600, h: 104 },
+  housTop: { x: 0, y: 720, w: 600, h: 296 },
+  misc: { x: 608, y: 608, w: 416, h: 416 },
+} satisfies Record<string, Rect>;
+
+/** Box faces come in BoxGeometry order (+x, −x, +y, −y, +z, −z), equal vertex counts each. */
+function remapUv(geo: BufferGeometry, rects: Rect[]): void {
+  const uv = geo.attributes.uv;
+  const per = uv.count / 6;
+  for (let i = 0; i < uv.count; i++) {
+    const r = rects[Math.floor(i / per)];
+    const u = uv.getX(i);
+    const v = uv.getY(i);
+    uv.setXY(i, (r.x + PAD + u * (r.w - 2 * PAD)) / 1024, 1 - (r.y + PAD + (1 - v) * (r.h - 2 * PAD)) / 1024);
+  }
+  uv.needsUpdate = true;
+}
+
+interface WearLook { yellow: number; fade: number; dark: boolean; grain: number }
+const LOOK: Record<CrtVariant, WearLook> = {
+  beige: { yellow: 1, fade: 0, dark: false, grain: 1 },
+  putty: { yellow: 0.8, fade: 0, dark: false, grain: 1 },
+  grey: { yellow: 0.12, fade: 0.55, dark: true, grain: 0.9 },
+  slate: { yellow: 0, fade: 0.6, dark: true, grain: 0.8 },
+  violet: { yellow: 0, fade: 0.35, dark: true, grain: 0.25 },
+  black: { yellow: 0, fade: 0.75, dark: true, grain: 0.7 },
+};
+
+/** Three layers painted in lockstep, plus a dust layer composited at the end. */
+interface Painter { a: Ctx; h: Ctx; r: Ctx; d: Ctx; rnd: Rand; look: WearLook; base: string; rough: number }
+type Ctx = CanvasRenderingContext2D;
+
+function canvas2d(size: number): Ctx {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  return c.getContext('2d', { willReadFrequently: true })!;
+}
+
+/** Runs fn with every layer clipped to the face rect and transformed to face metres. */
+function onFace(p: Painter, rect: Rect, fw: number, fh: number, fn: () => void): void {
+  const k = ATLAS / 1024;
+  const px = (rect.x + PAD) * k;
+  const py = (rect.y + PAD) * k;
+  const pw = (rect.w - 2 * PAD) * k;
+  const ph = (rect.h - 2 * PAD) * k;
+  for (const c of [p.a, p.h, p.r, p.d]) {
+    c.save();
+    c.beginPath();
+    c.rect(px - PAD * k, py - PAD * k, pw + 2 * PAD * k, ph + 2 * PAD * k);
+    c.clip();
+    c.setTransform(pw / fw, 0, 0, ph / fh, px, py);
+  }
+  fn();
+  for (const c of [p.a, p.h, p.r, p.d]) c.restore();
+}
+
+function blot(c: Ctx, x: number, y: number, rad: number, color: string, op: GlobalCompositeOperation = 'source-over'): void {
+  const g = c.createRadialGradient(x, y, 0, x, y, rad);
+  g.addColorStop(0, color);
+  g.addColorStop(1, color.replace(/[\d.]+\)$/, '0)'));
+  c.globalCompositeOperation = op;
+  c.fillStyle = g;
+  c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  c.globalCompositeOperation = 'source-over';
+}
+
+/** Darkening band along one edge of the face (multiply). */
+function edgeBand(c: Ctx, fw: number, fh: number, edge: 'top' | 'bottom' | 'left' | 'right', w: number, color: string): void {
+  const [x0, y0, x1, y1] = edge === 'top' ? [0, 0, 0, w] : edge === 'bottom' ? [0, fh, 0, fh - w] : edge === 'left' ? [0, 0, w, 0] : [fw, 0, fw - w, 0];
+  const g = c.createLinearGradient(x0, y0, x1, y1);
+  g.addColorStop(0, color);
+  g.addColorStop(1, color.replace(/[\d.]+\)$/, '0)'));
+  c.globalCompositeOperation = 'multiply';
+  c.fillStyle = g;
+  c.fillRect(0, 0, fw, fh);
+  c.globalCompositeOperation = 'source-over';
+}
+
+function jaggedPoly(c: Ctx, rnd: Rand, x: number, y: number, rx: number, ry: number, n = 8): void {
+  c.beginPath();
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rnd() * 0.5;
+    const s = 0.55 + rnd() * 0.6;
+    const px = x + Math.cos(a) * rx * s;
+    const py = y + Math.sin(a) * ry * s;
+    if (i) c.lineTo(px, py);
+    else c.moveTo(px, py);
+  }
+  c.closePath();
+}
+
+/** Yellowing / UV fade, edge grime and drips: the base wear every face gets. */
+function weatherFace(p: Painter, fw: number, fh: number, o: { top?: boolean; seam?: 'top' | 'bottom' | 'left' | 'right'; exposure?: number; drips?: boolean }): void {
+  const { a, r, rnd, look } = p;
+  const exp = o.exposure ?? 1;
+  if (look.yellow > 0) {
+    // UV-aged ABS: brown-yellow, strongest on top faces and the top of vertical faces, blotchy.
+    const y = look.yellow * exp;
+    a.globalCompositeOperation = 'multiply';
+    if (o.top) {
+      a.fillStyle = `rgba(236,196,120,${0.55 * y})`;
+      a.fillRect(0, 0, fw, fh);
+    } else {
+      const g = a.createLinearGradient(0, 0, 0, fh);
+      g.addColorStop(0, `rgba(236,198,124,${0.42 * y})`);
+      g.addColorStop(0.5, `rgba(240,208,140,${0.24 * y})`);
+      g.addColorStop(1, `rgba(244,216,156,${0.14 * y})`);
+      a.fillStyle = g;
+      a.fillRect(0, 0, fw, fh);
+    }
+    a.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 10; i++) {
+      blot(a, rnd() * fw, rnd() * fh, (0.02 + rnd() * 0.07), `rgba(205,150,70,${0.12 * y})`, 'multiply');
+    }
+  }
+  if (look.fade > 0) {
+    // Dark plastics chalk and fade where the light hits them.
+    const f = look.fade * exp * (o.top ? 1 : 0.35);
+    a.globalCompositeOperation = 'screen';
+    a.fillStyle = `rgba(118,112,104,${0.32 * f})`;
+    a.fillRect(0, 0, fw, fh);
+    a.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 8; i++) blot(a, rnd() * fw, rnd() * fh, 0.02 + rnd() * 0.06, `rgba(150,145,138,${0.16 * f})`, 'screen');
+    r.fillStyle = `rgba(255,255,255,${0.12 * f})`;
+    r.fillRect(0, 0, fw, fh);
+  }
+  // Grime: every edge a little, the bottom more, the seam to the next part most.
+  const dirt = look.dark ? 'rgba(34,26,18,A)' : 'rgba(92,68,40,A)';
+  const dc = (al: number) => dirt.replace('A', String(al));
+  for (const e of ['top', 'bottom', 'left', 'right'] as const) edgeBand(a, fw, fh, e, 0.01, dc(0.6));
+  if (!o.top) edgeBand(a, fw, fh, 'bottom', 0.028, dc(0.55));
+  // Grubby, uneven patches so the grime doesn't read as a clean vignette.
+  for (let i = 0; i < 6; i++) {
+    const t = rnd();
+    const x = t < 0.5 ? rnd() * fw : (rnd() < 0.5 ? 0 : fw);
+    const y = t < 0.5 ? (rnd() < 0.5 ? 0 : fh) : rnd() * fh;
+    blot(a, x, y, 0.01 + rnd() * 0.025, dc(0.35), 'multiply');
+  }
+  if (o.seam) {
+    edgeBand(a, fw, fh, o.seam, 0.012, dc(0.75));
+    edgeBand(r, fw, fh, o.seam, 0.01, 'rgba(255,255,255,0.4)');
+  }
+  if (o.drips) {
+    // Old drips and run-off streaks down vertical faces.
+    for (let i = 0, n = 2 + Math.floor(rnd() * 5); i < n; i++) {
+      const x = rnd() * fw;
+      const y0 = rnd() * fh * 0.4;
+      const len = 0.03 + rnd() * 0.12;
+      const g = a.createLinearGradient(0, y0, 0, y0 + len);
+      g.addColorStop(0, dc(0.22));
+      g.addColorStop(1, dc(0));
+      a.globalCompositeOperation = 'multiply';
+      a.fillStyle = g;
+      a.fillRect(x, y0, 0.0012 + rnd() * 0.003, len);
+      a.globalCompositeOperation = 'source-over';
+    }
+  }
+}
+
+/** Clusters of short parallel scuff strokes. */
+function scuffs(p: Painter, fw: number, fh: number, clusters: number, area?: [number, number, number, number]): void {
+  const { a, r, h, rnd, look } = p;
+  const [ax, ay, aw, ah] = area ?? [0, 0, fw, fh];
+  for (let c = 0; c < clusters; c++) {
+    const cx = ax + rnd() * aw;
+    const cy = ay + rnd() * ah;
+    const ang = rnd() * Math.PI;
+    const n = 6 + Math.floor(rnd() * 22);
+    const spread = 0.006 + rnd() * 0.018;
+    for (let i = 0; i < n; i++) {
+      const x = cx + (rnd() - 0.5) * spread * 2;
+      const y = cy + (rnd() - 0.5) * spread;
+      const len = 0.003 + rnd() * 0.012;
+      const aa = ang + (rnd() - 0.5) * 0.35;
+      const dx = Math.cos(aa) * len;
+      const dy = Math.sin(aa) * len;
+      a.strokeStyle = look.dark ? `rgba(235,228,215,${0.1 + rnd() * 0.16})` : `rgba(80,66,50,${0.1 + rnd() * 0.16})`;
+      a.lineWidth = 0.0003 + rnd() * 0.0008;
+      a.beginPath();
+      a.moveTo(x, y);
+      a.lineTo(x + dx, y + dy);
+      a.stroke();
+      r.strokeStyle = `rgba(255,255,255,${0.12 + rnd() * 0.15})`;
+      r.lineWidth = a.lineWidth * 1.6;
+      r.beginPath();
+      r.moveTo(x, y);
+      r.lineTo(x + dx, y + dy);
+      r.stroke();
+      h.strokeStyle = 'rgba(0,0,0,0.12)';
+      h.lineWidth = a.lineWidth;
+      h.beginPath();
+      h.moveTo(x, y);
+      h.lineTo(x + dx, y + dy);
+      h.stroke();
+    }
+  }
+}
+
+/** Long fine scratches: grooves in the height map, dirt or stress-whitening in the albedo. */
+function scratches(p: Painter, fw: number, fh: number, n: number): void {
+  const { a, r, h, rnd, look } = p;
+  for (let i = 0; i < n; i++) {
+    const x = rnd() * fw;
+    const y = rnd() * fh;
+    const ang = rnd() * Math.PI * 2;
+    const len = 0.02 + rnd() * 0.1;
+    const x2 = x + Math.cos(ang) * len;
+    const y2 = y + Math.sin(ang) * len;
+    const mx = (x + x2) / 2 + (rnd() - 0.5) * len * 0.3;
+    const my = (y + y2) / 2 + (rnd() - 0.5) * len * 0.3;
+    const w = 0.0003 + rnd() * 0.0005;
+    const path = (c: Ctx) => { c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(mx, my, x2, y2); c.stroke(); };
+    a.strokeStyle = look.dark ? `rgba(220,214,204,${0.22 + rnd() * 0.2})` : `rgba(70,56,40,${0.22 + rnd() * 0.2})`;
+    a.lineWidth = w;
+    path(a);
+    h.strokeStyle = 'rgba(0,0,0,0.55)';
+    h.lineWidth = w;
+    path(h);
+    r.strokeStyle = 'rgba(255,255,255,0.35)';
+    r.lineWidth = w * 1.5;
+    path(r);
+  }
+}
+
+/** A chip knocked out of an edge or corner: dented, rough, lighter (stress-whitened) or dirt-filled. */
+function chip(p: Painter, x: number, y: number, size: number): void {
+  const { a, r, h, rnd, look } = p;
+  const rx = size * (0.6 + rnd() * 0.6);
+  const ry = size * (0.5 + rnd() * 0.5);
+  const seed = rnd();
+  const draw = (c: Ctx, fill: string) => {
+    const keep = mulberry(Math.floor(seed * 1e6));
+    jaggedPoly(c, keep, x, y, rx, ry, 9);
+    c.fillStyle = fill;
+    c.fill();
+  };
+  draw(a, look.dark ? 'rgba(150,146,140,0.75)' : 'rgba(255,248,232,0.55)');
+  a.save();
+  a.translate(x, y);
+  a.scale(0.6, 0.6);
+  a.translate(-x, -y);
+  draw(a, look.dark ? 'rgba(95,90,86,0.6)' : 'rgba(120,100,74,0.5)');
+  a.restore();
+  draw(h, 'rgba(0,0,0,0.7)');
+  draw(r, 'rgba(235,235,235,0.85)');
+}
+
+/** Chips along the face perimeter, biased toward the corners. */
+function edgeChips(p: Painter, fw: number, fh: number, n: number, sizeMul = 1): void {
+  const { rnd } = p;
+  for (let i = 0; i < n; i++) {
+    let x: number;
+    let y: number;
+    const inset = rnd() * 0.0025;
+    if (rnd() < 0.45) {
+      // a corner
+      x = rnd() < 0.5 ? inset + rnd() * 0.012 : fw - inset - rnd() * 0.012;
+      y = rnd() < 0.5 ? inset + rnd() * 0.012 : fh - inset - rnd() * 0.012;
+    } else {
+      const side = Math.floor(rnd() * 4);
+      x = side < 2 ? rnd() * fw : side === 2 ? inset : fw - inset;
+      y = side >= 2 ? rnd() * fh : side === 0 ? inset : fh - inset;
+    }
+    chip(p, x, y, (0.0012 + rnd() * 0.0028) * sizeMul);
+  }
+}
+
+/** Greasy halo plus a few oval fingerprints around a knob or button. */
+function fingerprints(p: Painter, x: number, y: number, rad: number): void {
+  const { a, r, rnd } = p;
+  blot(a, x, y, rad + 0.022, 'rgba(150,132,110,0.32)', 'multiply');
+  blot(r, x, y, rad + 0.02, 'rgba(0,0,0,0.3)');
+  for (let i = 0, n = 2 + Math.floor(rnd() * 3); i < n; i++) {
+    const ang = rnd() * Math.PI * 2;
+    const dist = rad + 0.006 + rnd() * 0.014;
+    const fx = x + Math.cos(ang) * dist;
+    const fy = y + Math.sin(ang) * dist;
+    const rot = ang + Math.PI / 2 + (rnd() - 0.5) * 0.8;
+    for (const [c, col] of [[a, 'rgba(110,96,80,0.16)'], [r, 'rgba(0,0,0,0.28)']] as const) {
+      c.save();
+      c.translate(fx, fy);
+      c.rotate(rot);
+      c.strokeStyle = col;
+      c.lineWidth = 0.00028;
+      for (let k = 1; k <= 7; k++) {
+        c.beginPath();
+        c.ellipse(0, 0, k * 0.00045, k * 0.0006, 0, rnd() * 0.6, Math.PI * 2 - rnd() * 0.6);
+        c.stroke();
+      }
+      c.fillStyle = col.replace(/[\d.]+\)$/, '0.08)');
+      c.beginPath();
+      c.ellipse(0, 0, 0.0034, 0.0045, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+  }
+}
+
+/** Where a sticker was peeled off: a clean ghost (protected from UV), gummy rim, paper shreds. */
+function stickerResidue(p: Painter, x: number, y: number, w: number, hgt: number, rot: number): void {
+  const { a, r, h, rnd, base, look } = p;
+  for (const c of [a, r, h]) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+  }
+  // Ghost: the plastic under the sticker never yellowed / faded.
+  a.globalAlpha = look.dark ? 0.55 : 0.7;
+  a.fillStyle = base;
+  a.beginPath();
+  a.roundRect(-w / 2, -hgt / 2, w, hgt, 0.002);
+  a.fill();
+  a.globalAlpha = 1;
+  r.fillStyle = 'rgba(0,0,0,0.12)';
+  r.fillRect(-w / 2, -hgt / 2, w, hgt);
+  // Gum: patchy brown film, heavier at the rim, with dirt stuck in it.
+  for (let i = 0; i < 40; i++) {
+    const t = rnd();
+    const onRim = rnd() < 0.7;
+    const gx = onRim ? (t < 0.5 ? (rnd() - 0.5) * w : (rnd() < 0.5 ? -1 : 1) * w / 2) : (rnd() - 0.5) * w;
+    const gy = onRim ? (t < 0.5 ? (rnd() < 0.5 ? -1 : 1) * hgt / 2 : (rnd() - 0.5) * hgt) : (rnd() - 0.5) * hgt;
+    jaggedPoly(a, rnd, gx, gy, 0.001 + rnd() * 0.004, 0.001 + rnd() * 0.003, 7);
+    a.fillStyle = `rgba(150,112,58,${0.22 + rnd() * 0.25})`;
+    a.fill();
+    jaggedPoly(r, rnd, gx, gy, 0.002 + rnd() * 0.004, 0.002 + rnd() * 0.003, 7);
+    r.fillStyle = 'rgba(255,255,255,0.35)';
+    r.fill();
+  }
+  for (let i = 0; i < 120; i++) {
+    a.fillStyle = `rgba(40,30,20,${0.3 + rnd() * 0.4})`;
+    const s = 0.0002 + rnd() * 0.0005;
+    a.fillRect((rnd() - 0.5) * w, (rnd() - 0.5) * hgt, s, s);
+  }
+  // Paper shreds still stuck along one edge.
+  const edgeY = (rnd() < 0.5 ? -1 : 1) * hgt * 0.38;
+  for (let i = 0, n = 2 + Math.floor(rnd() * 4); i < n; i++) {
+    const sx = (rnd() - 0.5) * w * 0.9;
+    const sy = edgeY + (rnd() - 0.5) * hgt * 0.3;
+    const rx = 0.002 + rnd() * 0.006;
+    const ry = 0.0015 + rnd() * 0.004;
+    const k = rnd();
+    const shape = (c: Ctx) => jaggedPoly(c, mulberry(Math.floor(k * 1e6)), sx, sy, rx, ry, 8);
+    shape(a);
+    a.fillStyle = k < 0.3 ? 'rgba(214,72,52,0.85)' : 'rgba(234,226,206,0.9)';
+    a.fill();
+    shape(h);
+    h.fillStyle = 'rgba(255,255,255,0.45)';
+    h.fill();
+    shape(r);
+    r.fillStyle = 'rgba(240,240,240,0.9)';
+    r.fill();
+  }
+  for (const c of [a, r, h]) c.restore();
+}
+
+/** A jagged crack: dark line in a whitened stress halo, grooved in the height map. */
+function crack(p: Painter, x: number, y: number, ang: number, len: number): void {
+  const { a, r, h, rnd } = p;
+  const pts: [number, number][] = [[x, y]];
+  let cx = x;
+  let cy = y;
+  let ca = ang;
+  const steps = 9;
+  for (let i = 0; i < steps; i++) {
+    ca += (rnd() - 0.5) * 0.9;
+    cx += Math.cos(ca) * (len / steps);
+    cy += Math.sin(ca) * (len / steps);
+    pts.push([cx, cy]);
+  }
+  const branchAt = 3 + Math.floor(rnd() * 3);
+  const branch: [number, number][] = [pts[branchAt]];
+  let bx = pts[branchAt][0];
+  let by = pts[branchAt][1];
+  let ba = ang + (rnd() < 0.5 ? 0.9 : -0.9);
+  for (let i = 0; i < 4; i++) {
+    ba += (rnd() - 0.5) * 0.8;
+    bx += Math.cos(ba) * len * 0.07;
+    by += Math.sin(ba) * len * 0.07;
+    branch.push([bx, by]);
+  }
+  const stroke = (c: Ctx, style: string, w: number, line: [number, number][]) => {
+    c.strokeStyle = style;
+    c.lineWidth = w;
+    c.lineJoin = 'round';
+    c.beginPath();
+    line.forEach(([px, py], i) => (i ? c.lineTo(px, py) : c.moveTo(px, py)));
+    c.stroke();
+  };
+  for (const line of [pts, branch]) {
+    stroke(a, 'rgba(255,250,238,0.28)', 0.0022, line);
+    stroke(a, 'rgba(18,14,10,0.9)', 0.0006, line);
+    stroke(h, 'rgba(0,0,0,0.85)', 0.0007, line);
+    stroke(r, 'rgba(255,255,255,0.6)', 0.0016, line);
+  }
+}
+
+/** Dust on an upward face: haze, specks and lint, with finger swipes wiped through it. */
+function dust(p: Painter, fw: number, fh: number, amount: number): void {
+  const { d, rnd, look } = p;
+  const col = look.dark ? [172, 166, 156] : [150, 140, 124];
+  const rgba = (al: number) => `rgba(${col[0]},${col[1]},${col[2]},${al})`;
+  d.fillStyle = rgba((look.dark ? 0.26 : 0.16) * amount);
+  d.fillRect(0, 0, fw, fh);
+  for (let i = 0; i < 14; i++) blot(d, rnd() * fw, rnd() * fh, 0.015 + rnd() * 0.05, rgba(0.18 * amount));
+  // Heavier toward the back edge (canvas top) and in the corners.
+  const g = d.createLinearGradient(0, 0, 0, fh * 0.6);
+  g.addColorStop(0, rgba(0.22 * amount));
+  g.addColorStop(1, rgba(0));
+  d.fillStyle = g;
+  d.fillRect(0, 0, fw, fh);
+  for (let i = 0; i < 260 * amount; i++) {
+    d.fillStyle = rgba(0.35 + rnd() * 0.5);
+    const s = 0.0002 + rnd() * 0.0007;
+    d.fillRect(rnd() * fw, rnd() * fh, s, s);
+  }
+  d.lineWidth = 0.00025;
+  for (let i = 0; i < 12 * amount; i++) {
+    const x = rnd() * fw;
+    const y = rnd() * fh;
+    d.strokeStyle = rgba(0.5);
+    d.beginPath();
+    d.moveTo(x, y);
+    d.quadraticCurveTo(x + (rnd() - 0.5) * 0.01, y + (rnd() - 0.5) * 0.01, x + (rnd() - 0.5) * 0.012, y + (rnd() - 0.5) * 0.012);
+    d.stroke();
+  }
+  // Finger swipes through the dust.
+  d.globalCompositeOperation = 'destination-out';
+  d.lineCap = 'round';
+  if (rnd() < 0.7) {
+    // Two or three fingers dragged together through the dust.
+    const x = fw * (0.15 + rnd() * 0.7);
+    const y = fh * (0.5 + rnd() * 0.45);
+    const dx = (rnd() - 0.5) * 0.12;
+    const dy = -(0.02 + rnd() * 0.05);
+    const bend = (rnd() - 0.5) * 0.04;
+    const len = Math.hypot(dx, dy);
+    const nx = -dy / len;
+    const ny = dx / len;
+    for (let f = 0, n = 2 + Math.floor(rnd() * 2); f < n; f++) {
+      const o = (f - (n - 1) / 2) * 0.017;
+      d.strokeStyle = `rgba(0,0,0,${0.55 + rnd() * 0.3})`;
+      d.lineWidth = 0.008 + rnd() * 0.004;
+      d.beginPath();
+      d.moveTo(x + nx * o, y + ny * o);
+      d.quadraticCurveTo(x + dx / 2 + nx * (o + bend), y + dy / 2 + ny * (o + bend), x + dx + nx * o * 1.1, y + dy + ny * o * 1.1);
+      d.stroke();
+    }
+  }
+  d.globalCompositeOperation = 'source-over';
+}
+
+/** Grime and dust collected around a vent slot. */
+function ventGrime(p: Painter, x: number, y: number, w: number, hgt: number, drip: boolean): void {
+  const { a, d, rnd, look } = p;
+  const dirt = look.dark ? 'rgba(30,24,18,' : 'rgba(80,60,38,';
+  a.globalCompositeOperation = 'multiply';
+  a.fillStyle = dirt + '0.55)';
+  a.fillRect(x - w / 2 - 0.002, y - hgt / 2 - 0.0015, w + 0.004, hgt + 0.003);
+  if (drip) {
+    for (let i = 0; i < 4; i++) {
+      const sx = x + (rnd() - 0.5) * w;
+      const len = 0.006 + rnd() * 0.02;
+      const g = a.createLinearGradient(0, y, 0, y + len);
+      g.addColorStop(0, dirt + '0.4)');
+      g.addColorStop(1, dirt + '0)');
+      a.fillStyle = g;
+      a.fillRect(sx, y, 0.0015 + rnd() * 0.002, len);
+    }
+  }
+  a.globalCompositeOperation = 'source-over';
+  blot(d, x, y, Math.max(w, hgt) * 0.6, look.dark ? 'rgba(170,164,154,0.3)' : 'rgba(140,128,110,0.28)');
+}
+
+interface FrontInfo {
+  caseW: number;
+  caseH: number;
+  /** Bezel outer rect, centre in front-face metres. */
+  bezel: { cx: number; cy: number; w: number; h: number };
+  /** Free spot for sticker residue: [x0, x1, y0, y1] in front-face metres. */
+  residueSpot?: [number, number, number, number];
+  touches: { x: number; y: number; r: number }[];
+  residue: boolean;
+  crackCorner?: 'tl' | 'tr' | 'bl' | 'br';
+}
+
+interface SideInfo {
+  shellD: number;
+  housD: number;
+  housW: number;
+  housH: number;
+  sideVents?: { y: number[]; z0: number; z1: number };
+  topVents: { d: number; w: number }[];
+}
+
+function heightToNormal(src: Ctx, strength: number): CanvasTexture {
+  const w = src.canvas.width;
+  const hgt = src.canvas.height;
+  const px = src.getImageData(0, 0, w, hgt).data;
+  const lum = new Float32Array(w * hgt);
+  for (let i = 0; i < w * hgt; i++) lum[i] = px[i * 4] / 255;
+  const out = new ImageData(w, hgt);
+  const at = (x: number, y: number) => lum[Math.min(hgt - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+  for (let y = 0; y < hgt; y++) {
+    for (let x = 0; x < w; x++) {
+      const gx = (at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x - 1, y) + at(x - 1, y + 1));
+      const gy = (at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x, y - 1) + at(x + 1, y - 1));
+      let nx = -gx * strength;
+      let ny = gy * strength;
+      let nz = 1;
+      const len = Math.hypot(nx, ny, nz);
+      nx /= len; ny /= len; nz /= len;
+      const i = (y * w + x) * 4;
+      out.data[i] = (nx * 0.5 + 0.5) * 255;
+      out.data[i + 1] = (ny * 0.5 + 0.5) * 255;
+      out.data[i + 2] = (nz * 0.5 + 0.5) * 255;
+      out.data[i + 3] = 255;
+    }
+  }
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = hgt;
+  c.getContext('2d')!.putImageData(out, 0, 0);
+  const t = new CanvasTexture(c);
+  t.colorSpace = NoColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Paints the per-tube atlas and returns the maps. */
+function paintCaseWear(variant: CrtVariant, seed: number, front: FrontInfo, side: SideInfo): { map: CanvasTexture; roughnessMap: CanvasTexture; normalMap: CanvasTexture } {
+  const look = LOOK[variant];
   const b = BASE[variant];
-  const map = grime().clone();
-  map.needsUpdate = true;
-  map.offset.set((seed * 0.37) % 1, (seed * 0.61) % 1);
-  map.repeat.set(0.8 + (seed % 3) * 0.15, 0.8 + (seed % 2) * 0.2);
-  const m = new MeshPhysicalMaterial({ color: b.color, map, roughness: b.rough, clearcoat: b.coat, clearcoatRoughness: 0.45 });
+  const rnd = mulberry(seed * 7919 + 17);
+  const p: Painter = { a: canvas2d(ATLAS), h: canvas2d(ATLAS), r: canvas2d(ATLAS), d: canvas2d(ATLAS), rnd, look, base: b.color, rough: b.rough };
+  const { a, h, r } = p;
+  const k = ATLAS / 1024;
+
+  a.fillStyle = b.color;
+  a.fillRect(0, 0, ATLAS, ATLAS);
+  const rv = Math.round(b.rough * 255);
+  r.fillStyle = `rgb(${rv},${rv},${rv})`;
+  r.fillRect(0, 0, ATLAS, ATLAS);
+  // Height: the fine stipple of moulded plastic.
+  const hd = h.createImageData(ATLAS, ATLAS);
+  const amp = 12 * look.grain;
+  for (let i = 0; i < ATLAS * ATLAS; i++) {
+    const v = 128 + (rnd() - 0.5) * amp;
+    hd.data[i * 4] = hd.data[i * 4 + 1] = hd.data[i * 4 + 2] = v;
+    hd.data[i * 4 + 3] = 255;
+  }
+  h.putImageData(hd, 0, 0);
+  // Low-frequency mottling + roughness variation across the whole atlas.
+  for (let i = 0; i < 140; i++) {
+    const x = rnd() * ATLAS;
+    const y = rnd() * ATLAS;
+    const rad = (10 + rnd() * 70) * k;
+    blot(a, x, y, rad, look.dark ? 'rgba(255,250,240,0.035)' : 'rgba(170,130,70,0.07)', look.dark ? 'screen' : 'multiply');
+    blot(r, rnd() * ATLAS, rnd() * ATLAS, rad, rnd() < 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)');
+  }
+  for (let i = 0; i < 2500 * k * k; i++) {
+    a.fillStyle = look.dark ? `rgba(255,255,255,${0.04 + rnd() * 0.05})` : `rgba(60,45,30,${0.06 + rnd() * 0.08})`;
+    a.fillRect(rnd() * ATLAS, rnd() * ATLAS, 1 + rnd(), 1 + rnd());
+  }
+
+  const { caseW, caseH } = front;
+  const { shellD, housD, housW, housH } = side;
+
+  // --- Front face ---------------------------------------------------------------------------
+  onFace(p, AT.front, caseW, caseH, () => {
+    weatherFace(p, caseW, caseH, { exposure: 0.75, drips: true });
+    // Grime in the recess seam around the bezel.
+    const bz = front.bezel;
+    a.globalCompositeOperation = 'multiply';
+    for (let i = 0; i < 4; i++) {
+      a.strokeStyle = look.dark ? `rgba(30,24,18,${0.18 - i * 0.03})` : `rgba(96,74,48,${0.24 - i * 0.04})`;
+      a.lineWidth = 0.0015 + i * 0.0025;
+      a.beginPath();
+      a.roundRect(bz.cx - bz.w / 2, bz.cy - bz.h / 2, bz.w, bz.h, bz.w * 0.05);
+      a.stroke();
+    }
+    // Dust and grime settle on the ledge under the bezel and over the chin.
+    const ledge = a.createLinearGradient(0, bz.cy + bz.h / 2, 0, bz.cy + bz.h / 2 + 0.02);
+    ledge.addColorStop(0, look.dark ? 'rgba(30,24,18,0.45)' : 'rgba(110,84,52,0.45)');
+    ledge.addColorStop(1, 'rgba(0,0,0,0)');
+    a.fillStyle = ledge;
+    a.fillRect(bz.cx - bz.w / 2 - 0.01, bz.cy + bz.h / 2, bz.w + 0.02, 0.02);
+    a.globalCompositeOperation = 'source-over';
+    // Polished rub along the top edge (where it gets grabbed) and on the corners.
+    const g = r.createLinearGradient(0, 0, 0, 0.012);
+    g.addColorStop(0, 'rgba(0,0,0,0.25)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    r.fillStyle = g;
+    r.fillRect(caseW * 0.2, 0, caseW * 0.6, 0.012);
+    scuffs(p, caseW, caseH, 2 + Math.floor(rnd() * 3), [0, 0, caseW, 0.03]);
+    scuffs(p, caseW, caseH, 2 + Math.floor(rnd() * 2), [0, caseH - 0.03, caseW, 0.03]);
+    scuffs(p, caseW, caseH, 2 + Math.floor(rnd() * 3));
+    scratches(p, caseW, caseH, 4 + Math.floor(rnd() * 7));
+    edgeChips(p, caseW, caseH, 10 + Math.floor(rnd() * 10), 1.3);
+    for (const t of front.touches) fingerprints(p, t.x, t.y, t.r);
+    if (front.residue && front.residueSpot) {
+      const [x0, x1, y0, y1] = front.residueSpot;
+      const w = Math.min(0.055, (x1 - x0) * 0.8);
+      const hh = Math.min(0.022, (y1 - y0) * 0.75);
+      stickerResidue(p, x0 + (x1 - x0) * (0.35 + rnd() * 0.3), (y0 + y1) / 2, w, hh, (rnd() - 0.5) * 0.25);
+    }
+    if (front.crackCorner) {
+      const cc = front.crackCorner;
+      const sx = cc[1] === 'l' ? -1 : 1;
+      const sy = cc[0] === 't' ? -1 : 1;
+      const x = bz.cx + (sx * bz.w) / 2;
+      const y = bz.cy + (sy * bz.h) / 2;
+      const ang = Math.atan2(sy, sx) + (rnd() - 0.5) * 0.4;
+      crack(p, x, y, ang, 0.035 + rnd() * 0.02);
+      chip(p, x + sx * 0.002, y + sy * 0.002, 0.004);
+    }
+  });
+
+  // --- Shell sides and top ------------------------------------------------------------------
+  for (const [rect, frontLeft] of [[AT.shellR, true], [AT.shellL, false]] as const) {
+    onFace(p, rect, shellD, caseH, () => {
+      weatherFace(p, shellD, caseH, { seam: frontLeft ? 'right' : 'left', exposure: 0.6, drips: true });
+      scuffs(p, shellD, caseH, 1 + Math.floor(rnd() * 2));
+      scratches(p, shellD, caseH, 1 + Math.floor(rnd() * 3));
+      edgeChips(p, shellD, caseH, 2 + Math.floor(rnd() * 3));
+      const sv = side.sideVents;
+      if (sv) {
+        for (const y of sv.y) {
+          const z0 = frontLeft ? sv.z0 : shellD - sv.z1;
+          const z1 = frontLeft ? sv.z1 : shellD - sv.z0;
+          ventGrime(p, (z0 + z1) / 2, caseH - y, z1 - z0, 0.005, true);
+        }
+      }
+    });
+  }
+  onFace(p, AT.shellTop, caseW, shellD, () => {
+    weatherFace(p, caseW, shellD, { top: true, seam: 'top' });
+    scuffs(p, caseW, shellD, 1 + Math.floor(rnd() * 2));
+    edgeChips(p, caseW, shellD, 2 + Math.floor(rnd() * 3));
+    dust(p, caseW, shellD, 1);
+  });
+
+  // --- Rear housing -------------------------------------------------------------------------
+  for (const [rect, frontLeft] of [[AT.housR, true], [AT.housL, false]] as const) {
+    onFace(p, rect, housD, housH, () => {
+      weatherFace(p, housD, housH, { seam: frontLeft ? 'left' : 'right', exposure: 0.8, drips: true });
+      scratches(p, housD, housH, 1 + Math.floor(rnd() * 3));
+      scuffs(p, housD, housH, 1);
+    });
+  }
+  onFace(p, AT.housTop, housW, housD, () => {
+    weatherFace(p, housW, housD, { top: true, seam: 'bottom', exposure: 1.1 });
+    for (const v of side.topVents) ventGrime(p, housW / 2, housD - v.d, v.w, 0.006, false);
+    scratches(p, housW, housD, 1 + Math.floor(rnd() * 3));
+    dust(p, housW, housD, 1.3);
+  });
+  onFace(p, AT.misc, 0.3, 0.3, () => weatherFace(p, 0.3, 0.3, {}));
+
+  // Dust sits on top of everything and makes the plastic matte.
+  a.drawImage(p.d.canvas, 0, 0);
+  r.drawImage(p.d.canvas, 0, 0);
+
+  const map = new CanvasTexture(a.canvas);
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 8;
+  const rc = document.createElement('canvas');
+  rc.width = rc.height = ATLAS / 2;
+  rc.getContext('2d')!.drawImage(r.canvas, 0, 0, ATLAS / 2, ATLAS / 2);
+  const roughnessMap = new CanvasTexture(rc);
+  roughnessMap.colorSpace = NoColorSpace;
+  const normalMap = heightToNormal(h, 2.2);
+  return { map, roughnessMap, normalMap };
+}
+
+/** Per-tube bezel: dust on the lower lip by the glass, scuffs, optionally a cracked corner. */
+function bezelMaterial(seed: number, ow: number, oh: number, sw: number, sh: number, crackCorner?: FrontInfo['crackCorner']): MeshStandardMaterial {
+  const size = ATLAS / 2;
+  const rnd = mulberry(seed * 104729 + 3);
+  const look: WearLook = { yellow: 0, fade: 0.3, dark: true, grain: 0.6 };
+  const p: Painter = { a: canvas2d(size), h: canvas2d(size), r: canvas2d(size), d: canvas2d(size), rnd, look, base: '#16130f', rough: 0.62 };
+  p.a.fillStyle = '#16130f';
+  p.a.fillRect(0, 0, size, size);
+  p.r.fillStyle = 'rgb(158,158,158)';
+  p.r.fillRect(0, 0, size, size);
+  p.h.fillStyle = 'rgb(128,128,128)';
+  p.h.fillRect(0, 0, size, size);
+  // Face metres with the origin at the bezel's top-left (texture repeat/offset match below).
+  for (const c of [p.a, p.h, p.r, p.d]) c.setTransform(size / ow, 0, 0, size / oh, 0, 0);
+  const hx = (ow - sw) / 2;
+  const hy = (oh - sh) / 2;
+  // Dust collects on the bottom lip where the bezel meets the glass, and lightly at the top.
+  const g = p.a.createLinearGradient(0, hy + sh, 0, hy + sh + hy * 0.8);
+  g.addColorStop(0, 'rgba(150,142,130,0.45)');
+  g.addColorStop(1, 'rgba(150,142,130,0)');
+  p.a.fillStyle = g;
+  p.a.fillRect(0, hy + sh, ow, hy);
+  const g2 = p.a.createLinearGradient(0, hy, 0, hy - hy * 0.5);
+  g2.addColorStop(0, 'rgba(150,142,130,0.22)');
+  g2.addColorStop(1, 'rgba(150,142,130,0)');
+  p.a.fillStyle = g2;
+  p.a.fillRect(0, 0, ow, hy);
+  for (let i = 0; i < 160; i++) {
+    p.a.fillStyle = `rgba(170,162,150,${0.2 + rnd() * 0.4})`;
+    const s = 0.0002 + rnd() * 0.0006;
+    p.a.fillRect(rnd() * ow, hy + sh + rnd() * hy * 0.7, s, s);
+  }
+  scuffs(p, ow, oh, 3);
+  scratches(p, ow, oh, 3);
+  edgeChips(p, ow, oh, 4, 0.8);
+  if (crackCorner) {
+    const sx = crackCorner[1] === 'l' ? -1 : 1;
+    const sy = crackCorner[0] === 't' ? -1 : 1;
+    const x = ow / 2 + (sx * ow) / 2;
+    const y = oh / 2 + (sy * oh) / 2;
+    // From the outer corner in toward the glass, then along the lip.
+    crack(p, x, y, Math.atan2(-sy * hy, -sx * hx), Math.hypot(hx, hy) * 1.6);
+    crack(p, x - sx * hx * 0.5, y - sy * hy * 0.3, Math.atan2(0, -sx), Math.min(ow, oh) * 0.18);
+    chip(p, x - sx * 0.003, y - sy * 0.003, 0.006);
+  }
+  for (const c of [p.a, p.h, p.r]) c.setTransform(1, 0, 0, 1, 0, 0);
+  p.a.drawImage(p.d.canvas, 0, 0);
+  const tex = (c: Ctx, srgb: boolean) => {
+    const t = new CanvasTexture(c.canvas);
+    t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
+    // Extrude UVs are shape coordinates (metres, centred): map them onto the 0..1 canvas.
+    t.repeat.set(1 / ow, 1 / oh);
+    t.offset.set(0.5, 0.5);
+    return t;
+  };
+  const normalMap = heightToNormal(p.h, 2);
+  normalMap.repeat.set(1 / ow, 1 / oh);
+  normalMap.offset.set(0.5, 0.5);
+  return new MeshStandardMaterial({ map: tex(p.a, true), roughnessMap: tex(p.r, false), roughness: 1, normalMap, normalScale: new Vector2(0.6, 0.6) });
+}
+
+function caseMaterial(variant: CrtVariant): MeshPhysicalMaterial {
+  const b = BASE[variant];
+  const m = new MeshPhysicalMaterial({ color: '#ffffff', roughness: 1, clearcoat: b.coat, clearcoatRoughness: 1 });
   if (variant === 'violet') {
     m.sheen = 0.6;
     m.sheenColor.set('#d0a0ff');
     m.emissive.set(palette.crtViolet);
-    m.emissiveIntensity = 0.22;
+    m.emissiveIntensity = 0.1;
   }
   return m;
 }
 
-const bezelMat = new MeshStandardMaterial({ color: '#16130f', roughness: 0.62 });
 const ventMat = new MeshStandardMaterial({ color: '#0b0a09', roughness: 0.9 });
 const knobMat = new MeshStandardMaterial({ color: '#22201d', roughness: 0.35, metalness: 0.2 });
 const chromeMat = new MeshPhysicalMaterial({ color: '#c9ccd2', metalness: 1, roughness: 0.28 });
@@ -285,20 +988,27 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   const { screenH: sh, top, chin, caseW, caseH, depth, screenX: sx, panelW } = crtDims(screenW, model);
   const sw = screenW;
   const shellD = Math.min(caseW * 0.3, depth * 0.45);
-  const mat = caseMaterial(variant, seed + 1);
+  const mat = caseMaterial(variant);
   const light = variant === 'beige' || variant === 'putty';
   const r = model === 'terminal' ? Math.min(0.03, caseW * 0.07) : model === 'slim' ? 0.006 : Math.min(0.018, caseW * 0.04);
 
-  const shell = shadowed(new Mesh(new RoundedBoxGeometry(caseW, caseH, shellD, 4, r), mat));
+  const shellGeo = new RoundedBoxGeometry(caseW, caseH, shellD, 4, r);
+  remapUv(shellGeo, [AT.shellR, AT.shellL, AT.shellTop, AT.misc, AT.front, AT.misc]);
+  const shell = shadowed(new Mesh(shellGeo, mat));
   shell.position.set(0, caseH / 2, -shellD / 2);
   shell.name = `case_${id}`;
   const taper = model === 'slim' ? [0.7, 0.75] : model === 'terminal' ? [0.72, 0.78] : [0.6, 0.64];
-  const housing = shadowed(new Mesh(housingGeometry(caseW * 0.92, caseH * 0.95, depth - shellD, taper[0], taper[1]), mat));
+  const housGeo = housingGeometry(caseW * 0.92, caseH * 0.95, depth - shellD, taper[0], taper[1]);
+  remapUv(housGeo, [AT.housR, AT.housL, AT.housTop, AT.misc, AT.misc, AT.misc]);
+  const housing = shadowed(new Mesh(housGeo, mat));
   housing.position.set(0, 0.002, -shellD + 0.001);
   g.add(shell, housing);
 
   // Vent slots on top of the housing.
+  const topVents: SideInfo['topVents'] = [];
   for (let i = 0; i < 7; i++) {
+    const f = (i + 1) / 9;
+    topVents.push({ d: (depth - shellD) * f, w: (caseW * 0.5) / (1 - (1 - taper[0]) * f) });
     const v = new Mesh(new BoxGeometry(caseW * 0.5, 0.002, 0.006), ventMat);
     v.position.set(0, caseH * 0.95 * (1 - (1 - taper[1]) * (i + 1) / 8) + 0.0015, -shellD - (depth - shellD) * ((i + 1) / 9));
     g.add(v);
@@ -310,7 +1020,9 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   const oh = sh * (bez + 0.02);
   const outer = roundedRect(new Shape(), -ow / 2, -oh / 2, ow, oh, sw * (model === 'slim' ? 0.02 : 0.05));
   outer.holes.push(roundedRect(new Shape(), -sw / 2, -sh / 2, sw, sh, sw * 0.07));
-  const bezel = new Mesh(new ExtrudeGeometry(outer, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.004, bevelSegments: 3, curveSegments: 10 }), bezelMat);
+  // Seeded wear: one set has a cracked bezel corner, a few carry sticker residue.
+  const crackCorner: FrontInfo['crackCorner'] = seed === 4 ? 'tl' : undefined;
+  const bezel = new Mesh(new ExtrudeGeometry(outer, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.004, bevelSegments: 3, curveSegments: 10 }), bezelMaterial(seed, ow, oh, sw, sh, crackCorner));
   bezel.position.set(sx, chin + sh / 2, 0);
   bezel.receiveShadow = true;
 
@@ -329,7 +1041,10 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   const ledGeo = new BoxGeometry(0.008, 0.004, 0.003);
   const powerLed = new Mesh(ledGeo, new MeshBasicMaterial({ color: '#40ff70', toneMapped: false }));
   const hddLed = new Mesh(ledGeo, new MeshBasicMaterial({ color: '#ffa020', toneMapped: false }));
+  const touches: { x: number; y: number; r: number }[] = [];
+  let sideVents: SideInfo['sideVents'];
   const knob = (x: number, y: number, rad: number) => {
+    touches.push({ x, y, r: rad });
     const k = new Mesh(new CylinderGeometry(rad, rad * 1.08, 0.014, 24).rotateX(Math.PI / 2), knobMat);
     k.position.set(x, y, 0.007);
     const notch = new Mesh(new BoxGeometry(rad * 0.18, rad * 0.9, 0.002), chromeMat);
@@ -346,6 +1061,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       g.add(panel);
       knob(px, chin + sh * 0.95, panelW * 0.22);
       knob(px, chin + sh * 0.95 - panelW * 0.55, panelW * 0.17);
+      touches.push({ x: px, y: chin * 0.5, r: panelW * 0.3 });
       for (let i = 0; i < 4; i++) {
         const b = new Mesh(new BoxGeometry(panelW * 0.14, chin * 0.22, 0.006), knobMat);
         b.position.set(px - panelW * 0.3 + i * panelW * 0.2, chin * 0.5, 0.003);
@@ -385,11 +1101,13 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       slot.position.set(sw * 0.18, chin * 0.42, 0.002);
       const eject = new Mesh(new BoxGeometry(chin * 0.12, chin * 0.08, 0.006), knobMat);
       eject.position.set(sw * 0.44, chin * 0.42, 0.003);
+      touches.push({ x: sw * 0.44, y: chin * 0.42, r: chin * 0.08 }, { x: sw * 0.18, y: chin * 0.42, r: sw * 0.1 });
       g.add(slot, eject);
       plate.position.set(-sw * 0.24, chin * 0.42, 0.0015);
       plate.scale.setScalar(0.72);
       powerLed.position.set(sw * 0.44, chin * 0.72, 0.0015);
       hddLed.position.set(sw * 0.36, chin * 0.72, 0.0015);
+      sideVents = { y: Array.from({ length: 8 }, (_, i) => caseH * 0.3 + i * caseH * 0.06), z0: shellD * 0.2, z1: shellD * 0.8 };
       for (const side of [-1, 1]) for (let i = 0; i < 8; i++) {
         const v = new Mesh(new BoxGeometry(0.002, 0.005, shellD * 0.6), ventMat);
         v.position.set(side * (caseW / 2 + 0.0005), caseH * 0.3 + i * caseH * 0.06, -shellD * 0.5);
@@ -411,6 +1129,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       plate.scale.setScalar(0.65);
       powerLed.position.set(sw * 0.17, chin * 0.45, 0.0015);
       hddLed.position.set(sw * 0.2, chin * 0.45, 0.0015);
+      touches.push({ x: sw * 0.17, y: chin * 0.45, r: 0.006 });
       break;
     }
     default: {
@@ -419,6 +1138,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       knob(sw * 0.36, chin * 0.46, chin * 0.11);
       powerLed.position.set(sw * 0.45, chin * 0.56, 0.0015);
       hddLed.position.set(sw * 0.45, chin * 0.36, 0.0015);
+      sideVents = { y: Array.from({ length: 6 }, (_, i) => caseH * 0.35 + i * caseH * 0.07), z0: shellD * 0.225, z1: shellD * 0.775 };
       for (const side of [-1, 1]) for (let i = 0; i < 6; i++) {
         const v = new Mesh(new BoxGeometry(0.002, 0.004, shellD * 0.55), ventMat);
         v.position.set(side * (caseW / 2 + 0.0005), caseH * 0.35 + i * caseH * 0.07, -shellD * 0.5);
@@ -441,6 +1161,35 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
     st.rotation.z = (seed % 2 ? 1 : -1) * 0.06;
     g.add(st);
   });
+
+  // Paint the case wear now that knobs, vents and stickers are placed.
+  const bandTop = 0;
+  const bandBottom = caseH - (chin + sh / 2 + oh / 2) - 0.003;
+  const stickerLeft = stickers.length ? caseW / 2 + sx + sw * 0.28 - (stickers.length - 1) * 0.07 - 0.045 : caseW / 2 + sx + sw * 0.45;
+  const topBand: FrontInfo['residueSpot'] = bandBottom - bandTop > 0.018
+    ? [caseW / 2 + sx - sw * 0.14, Math.max(caseW / 2 + sx - sw * 0.05, stickerLeft), bandTop + 0.004, bandBottom]
+    : undefined;
+  // Chin, left of the name plate (clear on the big monitor, whose top carries the helmet).
+  const plateLeft = caseW / 2 + plate.position.x - sw * 0.2 * plate.scale.x - 0.008;
+  const chinTop = caseH - chin + (oh - sh) / 2 + 0.004;
+  const chinSpot: FrontInfo['residueSpot'] = plateLeft - 0.015 > 0.06 && caseH - 0.008 - chinTop > 0.022
+    ? [0.015, plateLeft, chinTop, caseH - 0.008]
+    : undefined;
+  const wear = paintCaseWear(variant, seed, {
+    caseW,
+    caseH,
+    bezel: { cx: caseW / 2 + sx, cy: caseH - (chin + sh / 2), w: ow, h: oh },
+    residueSpot: (seed === 0 ? chinSpot : undefined) ?? topBand,
+    touches: touches.map((t) => ({ x: t.x + caseW / 2, y: caseH - t.y, r: t.r })),
+    residue: seed === 0 || seed === 3 || seed === 5,
+    crackCorner,
+  }, { shellD, housD: depth - shellD, housW: caseW * 0.92, housH: caseH * 0.95, sideVents, topVents });
+  mat.map = wear.map;
+  mat.roughnessMap = wear.roughnessMap;
+  mat.clearcoatRoughnessMap = wear.roughnessMap;
+  mat.normalMap = wear.normalMap;
+  mat.normalScale.set(0.5, 0.5);
+  mat.needsUpdate = true;
 
   const stickySize = Math.min(0.08, sw * 0.27);
   const sticky = new Mesh(new PlaneGeometry(stickySize, stickySize), stickyMaterial());
