@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BackSide, BoxGeometry, CanvasTexture, Color, DoubleSide, LatheGeometry, RepeatWrapping, SRGBColorSpace, Vector2, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
+  AdditiveBlending, BackSide, BoxGeometry, Color, LatheGeometry, Vector2, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
   MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, PointLight,
   SphereGeometry, SpotLight, Vector3,
 } from 'three';
@@ -10,6 +10,7 @@ import panelUrl from '../../assets/textures/wall-grunge.jpg';
 import paintingUrl from '../../assets/art/dark-knight.jpg';
 import type { SkyState } from '../time/skyState';
 import { palette } from './palette';
+import { buildCurtains } from '../props/curtains';
 import { applyPbr, gradientTexture } from '../render/texTools';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
@@ -288,44 +289,9 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   picSpot.target.position.set(0.47, 1.82, wallZ);
   g.add(picSpot, picSpot.target);
 
-  // Linen curtains either side of the window; backlit by the sky (fake translucency).
-  const linen = document.createElement('canvas');
-  linen.width = linen.height = 256;
-  const lctx = linen.getContext('2d')!;
-  lctx.fillStyle = '#5e4a52';
-  lctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 256; i += 2) {
-    lctx.fillStyle = 'rgba(80,60,40,' + (0.04 + Math.random() * 0.05) + ')';
-    lctx.fillRect(0, i, 256, 1);
-    lctx.fillStyle = 'rgba(255,255,255,' + (0.03 + Math.random() * 0.04) + ')';
-    lctx.fillRect(i, 0, 1, 256);
-  }
-  const linenTex = new CanvasTexture(linen);
-  linenTex.colorSpace = SRGBColorSpace;
-  linenTex.wrapS = linenTex.wrapT = RepeatWrapping;
-  linenTex.repeat.set(3, 6);
-  const curtainMat = new MeshStandardMaterial({ map: linenTex, roughness: 0.95, side: DoubleSide, emissive: '#000000' });
-  const curtain = (width: number, x: number, folds: number, seed: number) => {
-    const h = win.y1 - win.y0 + 0.25;
-    const geo = new PlaneGeometry(width, h, 60, 30);
-    const p = geo.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const u = p.getX(i) / width + 0.5;
-      const v = p.getY(i) / h + 0.5; // 0 bottom, 1 top
-      const depth = 0.045 + 0.015 * (1 - v);
-      const z = Math.sin(u * folds * Math.PI * 2 + seed) * depth + Math.sin(u * folds * 5.1 + seed * 2) * 0.006;
-      const gather = 1 - v * 0.12; // a little narrower where it's gathered at the top
-      p.setXYZ(i, p.getX(i) * gather, p.getY(i), z + (1 - v) * 0.03);
-    }
-    geo.computeVertexNormals();
-    const m = new Mesh(geo, curtainMat);
-    m.position.set(x, win.y0 + h / 2 - 0.02, wallZ + 0.06);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    g.add(m);
-  };
-  curtain(0.34, win.x0 + 0.08, 3.5, 0.4);
-  curtain(0.3, win.x1 + 0.06, 3, 1.7);
+  // Curtains live in their own module.
+  const curtains = buildCurtains(win, wallZ);
+  g.add(curtains.group);
 
   // Warm LED strips under the shelf boards.
   for (const y of [ROOM.shelfLow, ROOM.shelfHigh]) {
@@ -418,7 +384,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       return lampOn;
     },
     applySky(s: SkyState) {
-      curtainMat.emissive.copy(s.horizon).lerp(s.glow, 0.4).multiplyScalar(0.05 * (1 - s.night) + 0.01);
+      curtains.applySky(s);
       const up = s.sunDir.y > -0.03;
       sun.position.copy(sunTarget).addScaledVector(s.sunDir, 9);
       sun.color.copy(s.sunColor);
