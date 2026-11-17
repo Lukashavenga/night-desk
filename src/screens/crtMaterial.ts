@@ -1,4 +1,7 @@
-import { Color, ShaderMaterial, Vector2, type Texture } from 'three';
+import { Color, DataTexture, ShaderMaterial, Vector2, Vector4, type Texture } from 'three';
+
+const BLACK = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+BLACK.needsUpdate = true;
 
 export interface CrtUniforms {
   map: { value: Texture };
@@ -13,6 +16,10 @@ export interface CrtUniforms {
   uCurvature: { value: number };
   uSeed: { value: number };
   uHover: { value: number };
+  uArt: { value: Texture };
+  uArtMix: { value: number };
+  uArtXform: { value: Vector4 };
+  uGlitch: { value: number };
 }
 
 /**
@@ -24,7 +31,7 @@ export interface CrtUniforms {
  * - black-level glow, grain, flicker, rolling refresh band, power-on collapse
  * Output is HDR so the post bloom picks it up.
  */
-export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2): ShaderMaterial & { uniforms: CrtUniforms } {
+export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2, art?: Texture, artXform?: Vector4): ShaderMaterial & { uniforms: CrtUniforms } {
   const uniforms: CrtUniforms = {
     map: { value: map },
     uTexSize: { value: texSize },
@@ -38,6 +45,10 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2):
     uCurvature: { value: 0.045 },
     uSeed: { value: seed },
     uHover: { value: 0 },
+    uArt: { value: art ?? BLACK },
+    uArtMix: { value: art ? 1 : 0 },
+    uArtXform: { value: artXform ?? new Vector4(1, 1, 0, 0) },
+    uGlitch: { value: 0 },
   };
   return new ShaderMaterial({
     uniforms: uniforms as unknown as ShaderMaterial['uniforms'],
@@ -50,6 +61,9 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2):
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
+      uniform sampler2D uArt;
+      uniform float uArtMix, uGlitch;
+      uniform vec4 uArtXform;
       uniform vec2 uTexSize;
       uniform float uTime, uBrightness, uEmissive, uPulse, uOn, uPowerT, uCurvature, uSeed, uHover;
       uniform vec3 uTint;
@@ -87,15 +101,42 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2):
         float jitter = step(0.997, hash(vec2(floor(uTime * 20.0), uSeed))) * (hash(vec2(uTime, puv.y)) - 0.5) * px.x * 6.0;
         vec2 suv = clamp(puv + vec2(jitter, 0.0), 0.0, 1.0);
 
+        // VHS tracking tears: random horizontal bands shift sideways while glitching.
+        float gband = floor(suv.y * 30.0);
+        float gseed = floor(uTime * 24.0);
+        float tear = step(0.5, hash(vec2(gband, gseed))) * (hash(vec2(gband + 3.1, gseed)) - 0.5) * 0.1 * uGlitch;
+        suv.x = clamp(suv.x + tear, 0.0, 1.0);
+
         // Convergence error: red and blue guns slightly misaligned toward the edges.
         float conv = 0.6 + 1.2 * length(uv - 0.5);
+        float split = conv + uGlitch * 7.0;
         vec3 sig;
-        sig.r = texture2D(map, suv + vec2(px.x * conv, 0.0)).r;
+        sig.r = texture2D(map, suv + vec2(px.x * split, 0.0)).r;
         sig.g = texture2D(map, suv).g;
-        sig.b = texture2D(map, suv - vec2(px.x * conv, px.y * 0.3)).b;
+        sig.b = texture2D(map, suv - vec2(px.x * split, px.y * 0.3)).b;
 
         // Halation: light scattering in the glass, from blurred mips.
         vec3 halo = texture2D(map, suv, 3.0).rgb * 0.55 + texture2D(map, suv, 5.5).rgb * 0.65;
+
+        // Artwork channel: panned/zoomed by the CPU, sampled with colour fringing; the canvas
+        // (on-screen display) is added on top.
+        if (uArtMix > 0.0) {
+          vec2 auv = suv * uArtXform.xy + uArtXform.zw;
+          float apx = 0.0012 * split;
+          vec3 art;
+          art.r = texture2D(uArt, auv + vec2(apx, 0.0)).r;
+          art.g = texture2D(uArt, auv).g;
+          art.b = texture2D(uArt, auv - vec2(apx, 0.0)).b;
+          // Old broadcast look: a touch desaturated, lifted blacks, rolled-off highlights.
+          float al = dot(art, vec3(0.3, 0.59, 0.11));
+          art = mix(art, vec3(al), 0.12);
+          art = art * 0.92 + 0.012;
+          sig = art + sig;
+          halo += texture2D(uArt, auv, 4.0).rgb * 0.5;
+          // Channel-flip static
+          float stat = hash(floor(vUv * uTexSize * 0.5) + floor(uTime * 30.0));
+          sig = mix(sig, vec3(stat), smoothstep(0.6, 1.0, uGlitch) * 0.85);
+        }
 
         // Electron beam scanlines: one beam per 2 texel rows, wider where brighter.
         float lines = uTexSize.y * 0.5;

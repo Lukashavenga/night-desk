@@ -11,7 +11,9 @@ import { createPost } from './render/post';
 import { detectQuality } from './render/quality';
 import { Monitors } from './scene/monitors';
 import { buildRoom } from './scene/room';
-import { SCREEN_FONT } from './screens/ScreenCanvas';
+import { SCREEN_FONT } from './screens/screens';
+import { CHANNELS, TERMINAL_ID } from './screens/channels';
+import { attentionOf } from './data/board';
 import { SceneTime } from './time/sceneTime';
 import { createSkyState, updateSkyState } from './time/skyState';
 import { buildOutside } from './world/outside';
@@ -23,7 +25,6 @@ import { LedClock } from './props/ledClock';
 import { Viking } from './props/viking';
 import { WeatherCube } from './props/weatherCube';
 import { buildSetDressing } from './props/souvenirs';
-import { ProjectOverlay } from './ui/overlay';
 import { Terminal } from './ui/terminal/terminal';
 import { addContactShadows } from './props/contactShadows';
 import { diceTick } from './interact/sfx';
@@ -74,9 +75,18 @@ async function main(): Promise<void> {
   const dressing = buildSetDressing(fx);
   scene.add(dressing.group);
   monitors.dress = dressing.dressCrt;
-  const { store: board, adapter } = createBoard(params);
-  const initialProjects = await adapter.getProjects();
-  monitors.setProjects(initialProjects);
+  const { store: board } = createBoard(params);
+  monitors.setChannels(CHANNELS);
+  const syncTerminalScreen = () => {
+    const live = board.get().projects.filter((p) => p.status !== 'archived');
+    monitors.terminal?.setInfo({
+      you: live.filter((p) => attentionOf(p) === 'you').length,
+      waiting: live.filter((p) => attentionOf(p) === 'waiting').length,
+      total: live.length,
+    });
+  };
+  syncTerminalScreen();
+  board.subscribe(syncTerminalScreen);
 
   // Desk props: decor, clock, weather gadget, d20, viking bobblehead.
   const decor = buildDecor({ particles: quality.particles });
@@ -113,36 +123,34 @@ async function main(): Promise<void> {
   pointer.add({ objects: [room.lampGroup], onClick: () => { room.toggleLamp(); diceTick(0.7); } });
   pointer.add({ objects: [decor.neon], onClick: () => decor.buzzNeon(elapsed) });
 
-  // Click a monitor: tween in, show details; Esc / click outside / × returns.
-  const overlay = new ProjectOverlay(() => goHome());
-  const focusProject = (id: string) => {
+  // Click a vibe channel: tween in until it fills the view. Esc / click outside returns.
+  let focused: string | undefined;
+  const focusChannel = (id: string) => {
     const screen = monitors.getScreen(id);
-    const p = monitors.getProject(id);
-    if (!screen || !p) return;
-    hero.focus(screen, elapsed);
+    if (!screen) return;
+    focused = id;
+    hero.focus(screen, elapsed, { fill: 0.86, shift: 0 });
     monitors.setFocused(id);
-    overlay.show(p);
-    history.replaceState(null, '', `#${encodeURIComponent(id)}`);
+    history.replaceState(null, '', '#' + encodeURIComponent(id));
   };
   function goHome(): void {
     if (!hero.isFocused) return;
-    overlay.hide();
+    focused = undefined;
     monitors.setFocused(undefined);
     hero.unfocus(elapsed);
     history.replaceState(null, '', location.pathname + location.search);
     renderer.domElement.focus?.();
   }
-  // The Starfall Tactics monitor opens the Codex: a full-screen CRT UI with every project + meta.
-  const CODEX_MONITOR = 'starfall-tactics';
+  // The terminal monitor opens NIGHT//DESK: the Project Board as a CRT desktop.
   const codex = new Terminal(board, () => void closeCodex());
   weather.onChange((w) => codex.setWeather(w));
   let codexTimer: number | undefined;
   const openCodex = () => {
-    const screen = monitors.getScreen(CODEX_MONITOR);
+    const screen = monitors.getScreen(TERMINAL_ID);
     if (!screen || codex.isOpen) return;
-    overlay.hide();
+    focused = TERMINAL_ID;
     hero.focus(screen, elapsed, { fill: 0.86, shift: 0 });
-    monitors.setFocused(CODEX_MONITOR);
+    monitors.setFocused(TERMINAL_ID);
     history.replaceState(null, '', '#codex');
     window.clearTimeout(codexTimer);
     codexTimer = window.setTimeout(() => codex.open(), 850);
@@ -150,6 +158,7 @@ async function main(): Promise<void> {
   async function closeCodex(): Promise<void> {
     window.clearTimeout(codexTimer);
     if (codex.isOpen) await codex.close();
+    focused = undefined;
     monitors.setFocused(undefined);
     hero.unfocus(elapsed);
     history.replaceState(null, '', location.pathname + location.search);
@@ -159,11 +168,12 @@ async function main(): Promise<void> {
   pointer.add({
     objects: [monitors.group],
     onClick: (hit) => {
-      const id = monitors.projectIdOf(hit.object);
-      if (id === CODEX_MONITOR) openCodex();
-      else if (id && id !== overlay.openFor) focusProject(id);
+      const id = monitors.channelIdOf(hit.object);
+      if (id === TERMINAL_ID) openCodex();
+      else if (id && id !== focused) focusChannel(id);
+      else if (id && id === focused) goHome();
     },
-    onMove: (hit) => monitors.setHover(hit ? monitors.projectIdOf(hit.object) : undefined),
+    onMove: (hit) => monitors.setHover(hit ? monitors.channelIdOf(hit.object) : undefined),
   });
   pointer.onMiss = goHome;
   addEventListener('keydown', (e) => {
@@ -175,18 +185,9 @@ async function main(): Promise<void> {
   const fromHash = () => {
     const id = decodeURIComponent(location.hash.slice(1));
     if (id === 'codex') openCodex();
-    else if (id && monitors.getProject(id) && id !== overlay.openFor) focusProject(id);
+    else if (id && monitors.has(id) && id !== focused) focusChannel(id);
   };
   addEventListener('hashchange', fromHash);
-
-  adapter.subscribe((projects) => {
-    monitors.setProjects(projects);
-    const open = overlay.openFor;
-    if (!open) return;
-    const p = projects.find((x) => x.id === open);
-    if (p) overlay.update(p);
-    else goHome();
-  });
 
   // Image-based lighting captured from the room itself (screens, window, lamp), refreshed periodically.
   const pmrem = new PMREMGenerator(renderer);

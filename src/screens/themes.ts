@@ -1,32 +1,4 @@
-import fjordUrl from '../../assets/screens/fjord.png';
-import galaxyUrl from '../../assets/screens/galaxy.png';
-import sourcebookUrl from '../../assets/screens/sourcebook.jpg';
-
-/**
- * Optional per-project screen dressing. Unknown projects fall back to the procedural
- * pixel vista, so the real Project Board can add projects freely.
- */
-export interface ScreenTheme {
-  /** Artwork shown on the title card (and on idle screens when `idleArt`). */
-  art?: string;
-  /** 'tint' recolours greyscale art to the phosphor colour; 'color' shows it as is. */
-  artMode?: 'tint' | 'color';
-  /** Use the art as the idle screen too (dimmed, with STANDBY). */
-  idleArt?: boolean;
-  /** Red blinking LIVE badge on the card. */
-  live?: boolean;
-  /** Extra widget: animated bar chart next to the log, or a house icon when idle. */
-  widget?: 'bars' | 'house';
-}
-
-export const THEMES: Record<string, ScreenTheme> = {
-  'starfall-tactics': { art: fjordUrl, artMode: 'tint' },
-  'tidepool': { widget: 'bars' },
-  'midnight-radio': { art: galaxyUrl, artMode: 'tint', live: true },
-  'atlas-of-ember': { art: sourcebookUrl, artMode: 'color', idleArt: true },
-  'greenhouse-os': { widget: 'house' },
-};
-
+/** Image loading + phosphor tinting helpers for CRT screen art. */
 const images = new Map<string, HTMLImageElement>();
 const tinted = new Map<string, HTMLCanvasElement>();
 

@@ -8,6 +8,7 @@ import type { Weather, WeatherKind } from '../../data/weather';
 import { feedback, isMuted, setMuted } from './feedback';
 import { icon, type IconName } from './icons';
 import './terminal.css';
+import dungeonUrl from '../../../assets/terminal/dungeon.png';
 
 type View = 'quests' | 'scrolls' | 'inbox' | 'vault' | 'usage';
 type Modal = { kind: 'inspect'; id: string } | { kind: 'edit'; id?: string; prefill?: string } | { kind: 'note'; id?: string; prefill?: string };
@@ -146,6 +147,7 @@ export class Terminal {
     if (this.openState) {
       this.renderMenubar();
       this.renderSide();
+      this.narrate();
     }
   }
 
@@ -195,7 +197,13 @@ export class Terminal {
       <div class="tm-screen">
         <div class="tm-boot" aria-hidden="true"></div>
         <header class="tm-menubar"></header>
-        <div class="tm-desktop">
+        <div class="tm-desktop" style="--wall:url(${dungeonUrl})">
+          <section class="tm-realm" aria-label="The realm">
+            <img class="tm-realmart" src="${dungeonUrl}" alt="" />
+            <div class="tm-realmfade"></div>
+            <div class="tm-narrate"><span class="tm-nc tl"></span><span class="tm-nc tr"></span><span class="tm-nc bl"></span><span class="tm-nc br"></span><p class="tm-ntext"></p></div>
+            <div class="tm-realmtag">THE_REALM.PCX</div>
+          </section>
           ${this.win('main', 'QUESTS.EXE', 'code', `<div class="tm-tabs" role="tablist"></div><div class="tm-toolbar"></div><div class="tm-content" tabindex="-1"></div>`, 'tm-main', ['min', 'max', 'close'])}
           <div class="tm-side">${SIDE.map((s, i) => this.win(s.id, s.file, s.icon, `<div class="tm-sidebody" data-side="${s.id}"></div>`, `tm-sidewin`).replace('class="tm-win', `style="--d:${0.12 + (i + 1) * 0.09}s" class="tm-win`)).join('')}</div>
         </div>
@@ -316,7 +324,41 @@ export class Terminal {
   // ---------------------------------------------------------------------------
   // Render
 
+  /** Text-adventure narration over the dungeon banner, typed out letter by letter. */
+  private narrate(): void {
+    const el = this.$<HTMLElement>('.tm-ntext');
+    if (!el) return;
+    const live = this.live();
+    const you = live.filter((p) => attentionOf(p) === 'you');
+    const wait = live.filter((p) => attentionOf(p) === 'waiting');
+    const w = this.weather;
+    const lines = [
+      `${live.length} screens hum in the dark of the room in which you sit.`,
+      you.length
+        ? `${you.length === 1 ? `one of them, ${you[0].name.toLowerCase()},` : `${you.length} of them`} flicker${you.length === 1 ? 's' : ''} red and demand${you.length === 1 ? 's' : ''} your hand.`
+        : 'none of them demand your hand tonight.',
+      wait.length ? `a raven is still out, carrying word for ${wait[0].waitingOn.toLowerCase() || 'someone'}.` : '',
+      w ? `beyond the glass, ${WX[w.kind].text} over amsterdam. ${Math.round(w.temp)} degrees.` : '',
+    ].filter(Boolean);
+    const text = lines.join(' ');
+    if (el.dataset.text === text) return;
+    el.dataset.text = text;
+    window.clearInterval((el as unknown as { _t: number })._t);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      el.textContent = text;
+      return;
+    }
+    let i = 0;
+    el.textContent = '';
+    (el as unknown as { _t: number })._t = window.setInterval(() => {
+      i = Math.min(text.length, i + 2);
+      el.textContent = text.slice(0, i);
+      if (i >= text.length) window.clearInterval((el as unknown as { _t: number })._t);
+    }, 28);
+  }
+
   private renderDynamic(): void {
+    this.narrate();
     this.renderMenubar();
     this.renderMain();
     this.renderSide();

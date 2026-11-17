@@ -79,3 +79,8 @@ export function placeProjects(projects: Project[]): Placement[] {
   archived.forEach((project, i) => out.push({ project, slot: archiveSlot(i) }));
   return out;
 }
+
+/** Hero slot by wall position (0 = big centre tube). */
+export function heroSlot(i: number): Slot {
+  return HERO[i] ?? overflowSlot(i - HERO.length);
+}
