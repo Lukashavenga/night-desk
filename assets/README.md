@@ -1,0 +1,1 @@
+Runtime assets: scene.glb (Draco-compressed desk, shelves, CRTs, props with lightmap UVs), KTX2 textures/lightmaps, sky-{sundown,bluehour,night}.jpg. Empty in milestone 1; the scene is built from code placeholders.
