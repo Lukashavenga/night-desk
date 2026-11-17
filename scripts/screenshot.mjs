@@ -18,6 +18,8 @@ const shots = [
   { name: 'monitor-active', query: `?${fixed}&time=16:25&cam=starfall-tactics`, viewport: W },
   { name: 'monitor-waiting', query: `?${fixed}&time=21:30&cam=lantern-press`, viewport: W },
   { name: 'monitor-idle', query: `?${fixed}&time=21:30&cam=atlas-of-ember`, viewport: W },
+  { name: 'zoom-overlay', query: `?${fixed}&time=16:08#guild-hall`, viewport: W },
+  { name: 'zoom-overlay-mobile', query: `?${fixed}&time=21:30&quality=low#starfall-tactics`, viewport: { width: 390, height: 844 } },
   { name: 'hero-overflow', query: `?${fixed}&time=16:25&mock=many`, viewport: W },
   { name: 'hero-mobile', query: `?${fixed}&time=16:25&quality=low`, viewport: { width: 390, height: 844 } },
 ].filter((s) => !only || s.name.startsWith(only));

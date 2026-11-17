@@ -5,6 +5,8 @@ export interface Clickable {
   objects: Object3D[];
   onClick(hit: Intersection): void;
   onHover?(hovered: boolean): void;
+  /** Called on every pointer move with the current hit (undefined when it leaves). */
+  onMove?(hit: Intersection | undefined): void;
 }
 
 /** Hover + click picking for interactive props. */
@@ -14,12 +16,17 @@ export class Pointer {
   private readonly targets: Clickable[] = [];
   private hovered?: Clickable;
   private down?: { x: number; y: number; time: number };
+  /** Click that hit no interactive object. */
+  onMiss?: () => void;
 
   constructor(private readonly el: HTMLElement, private readonly camera: Camera) {
     el.addEventListener('pointermove', (e) => this.move(e));
     el.addEventListener('pointerdown', (e) => (this.down = { x: e.clientX, y: e.clientY, time: performance.now() }));
     el.addEventListener('pointerup', (e) => this.up(e));
-    el.addEventListener('pointerleave', () => this.setHover(undefined));
+    el.addEventListener('pointerleave', () => {
+      this.hovered?.onMove?.(undefined);
+      this.setHover(undefined);
+    });
   }
 
   add(target: Clickable): void {
@@ -40,7 +47,10 @@ export class Pointer {
 
   private move(e: PointerEvent): void {
     if (e.pointerType === 'touch') return;
-    this.setHover(this.pick(e)?.target);
+    const p = this.pick(e);
+    if (this.hovered !== p?.target) this.hovered?.onMove?.(undefined);
+    this.setHover(p?.target);
+    p?.target.onMove?.(p.hit);
   }
 
   private up(e: PointerEvent): void {
@@ -48,7 +58,8 @@ export class Pointer {
     this.down = undefined;
     if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || performance.now() - d.time > 600) return;
     const p = this.pick(e);
-    p?.target.onClick(p.hit);
+    if (p) p.target.onClick(p.hit);
+    else this.onMiss?.();
   }
 
   private setHover(t: Clickable | undefined): void {

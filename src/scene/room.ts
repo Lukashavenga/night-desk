@@ -29,6 +29,8 @@ export interface Room {
   group: Group;
   sun: DirectionalLight;
   lamp: PointLight;
+  lampGroup: Group;
+  toggleLamp(): boolean;
   applySky(s: SkyState): void;
 }
 
@@ -228,10 +230,20 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
 
   const tmpC = new Color();
   const lampC = new Color(palette.lamp);
+  let lampOn = true;
+  const bulbMat = bulb.material as MeshBasicMaterial;
+  const bulbOn = bulbMat.color.clone();
   return {
     group: g,
     sun,
     lamp: lampLight,
+    lampGroup: lamp,
+    toggleLamp() {
+      lampOn = !lampOn;
+      lampLight.intensity = lampOn ? 1.3 : 0;
+      bulbMat.color.copy(bulbOn).multiplyScalar(lampOn ? 1 : 0.02);
+      return lampOn;
+    },
     applySky(s: SkyState) {
       const up = s.sunDir.y > -0.03;
       sun.position.copy(sunTarget).addScaledVector(s.sunDir, 9);

@@ -12,6 +12,7 @@ export interface CrtUniforms {
   uPowerT: { value: number };
   uCurvature: { value: number };
   uSeed: { value: number };
+  uHover: { value: number };
 }
 
 /**
@@ -36,6 +37,7 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2):
     uPowerT: { value: 10 },
     uCurvature: { value: 0.045 },
     uSeed: { value: seed },
+    uHover: { value: 0 },
   };
   return new ShaderMaterial({
     uniforms: uniforms as unknown as ShaderMaterial['uniforms'],
@@ -49,7 +51,7 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2):
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
       uniform vec2 uTexSize;
-      uniform float uTime, uBrightness, uEmissive, uPulse, uOn, uPowerT, uCurvature, uSeed;
+      uniform float uTime, uBrightness, uEmissive, uPulse, uOn, uPowerT, uCurvature, uSeed, uHover;
       uniform vec3 uTint;
       varying vec2 vUv;
 
@@ -130,6 +132,7 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2):
 
         // Unlit glass: very dark grey-green, slightly lighter at the curved rim.
         vec3 glass = vec3(0.008, 0.010, 0.009) * (1.0 + dot(c, c) * 2.0);
+        col *= 1.0 + 0.3 * uHover;
         vec3 outCol = glass + col * uEmissive * uOn * mask;
         gl_FragColor = vec4(outCol, 1.0);
         #include <colorspace_fragment>

@@ -155,7 +155,7 @@ function fairyLights(points: Vector3[], perMeter = 9): { group: Group; update(t:
 }
 
 /** Neon sign: mountains, a sun and two pines, as glowing tubes on a dark acrylic backplate. */
-function neonSign(): { group: Group; update(t: number): void } {
+function neonSign(): { group: Group; update(t: number): void; buzz(now: number): void } {
   const g = new Group();
   const S = 0.0042; // path units → metres
   const strokes: [number, number][][] = [
@@ -200,6 +200,9 @@ function neonSign(): { group: Group; update(t: number): void } {
       const hum = 0.96 + 0.04 * Math.sin(t * 120);
       mat.color.copy(base).multiplyScalar(on * hum);
       glow.intensity = 0.5 * on;
+    },
+    buzz(now) {
+      flickerUntil = now + 0.9;
     },
   };
 }
@@ -373,6 +376,8 @@ export interface Decor {
   update(t: number, dt: number, sky: SkyState): void;
   /** Make the fairy lights sparkle (nat 20). */
   celebrate(now: number): void;
+  neon: Group;
+  buzzNeon(now: number): void;
 }
 
 export function buildDecor(opts: { particles: number }): Decor {
@@ -429,6 +434,10 @@ export function buildDecor(opts: { particles: number }): Decor {
     },
     celebrate(now) {
       boostUntil = now + 2.5;
+    },
+    neon: neon.group,
+    buzzNeon(now) {
+      neon.buzz(now);
     },
   };
 }

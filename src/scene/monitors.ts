@@ -1,4 +1,4 @@
-import { Color, Group, type Mesh } from 'three';
+import { Color, Group, type Mesh, type Object3D } from 'three';
 import type { Project, ScreenState } from '../data';
 import { screenStateOf } from '../data';
 import { createCrtMaterial } from '../screens/crtMaterial';
@@ -36,6 +36,7 @@ export class Monitors {
   private monitors = new Map<string, Monitor>();
   private layoutKey = '';
   private now = 0;
+  private hoveredId?: string;
 
   /** Optional hook to add props to a CRT (by hero slot index) whenever the wall is rebuilt. */
   dress?: (build: CrtBuild, slot: Slot, index: number) => void;
@@ -51,6 +52,16 @@ export class Monitors {
 
   getScreen(id: string): Mesh | undefined {
     return this.monitors.get(id)?.build.screen;
+  }
+
+  /** Which project a hit object belongs to (walks up to the crt_<id> group). */
+  projectIdOf(obj: Object3D | null): string | undefined {
+    for (let o = obj; o; o = o.parent) if (o.name.startsWith('crt_')) return o.name.slice(4);
+    return undefined;
+  }
+
+  setHover(id: string | undefined): void {
+    this.hoveredId = id;
   }
 
   getProject(id: string): Project | undefined {
@@ -74,6 +85,8 @@ export class Monitors {
       const u = m.material.uniforms;
       u.uTime.value = t;
       u.uPowerT.value = t - m.poweredAt;
+      const hv = this.hoveredId === m.project.id ? 1 : 0;
+      u.uHover.value += (hv - u.uHover.value) * Math.min(1, dt * 10);
       const state = m.state ?? 'active';
       if (t > m.hddUntil && Math.random() < HDD_RATE[state] * dt) m.hddUntil = t + 0.08 + Math.random() * 0.35;
       const busy = t < m.hddUntil && Math.sin(t * 60) > -0.2;

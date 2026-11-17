@@ -23,6 +23,8 @@ import { LedClock } from './props/ledClock';
 import { Viking } from './props/viking';
 import { WeatherCube } from './props/weatherCube';
 import { buildSetDressing } from './props/souvenirs';
+import { ProjectOverlay } from './ui/overlay';
+import { diceTick } from './interact/sfx';
 import { ROOM } from './scene/room';
 
 declare global {
@@ -72,7 +74,6 @@ async function main(): Promise<void> {
   monitors.dress = dressing.dressCrt;
   const adapter = createAdapter(params);
   monitors.setProjects(await adapter.getProjects());
-  adapter.subscribe((projects) => monitors.setProjects(projects));
 
   // Desk props: decor, clock, weather gadget, d20, viking bobblehead.
   const decor = buildDecor({ particles: quality.particles });
@@ -100,6 +101,52 @@ async function main(): Promise<void> {
   pointer.add({ objects: [d20.mesh], onClick: () => d20.click(elapsed), onHover: (h) => d20.setHover(h) });
   for (const c of dressing.clickables) pointer.add({ objects: c.objects, onClick: () => c.onClick(elapsed) });
   pointer.add({ objects: [viking.group], onClick: (hit) => viking.click(elapsed, viking.group.worldToLocal(hit.point.clone())) });
+  pointer.add({ objects: [room.lampGroup], onClick: () => { room.toggleLamp(); diceTick(0.7); } });
+  pointer.add({ objects: [decor.neon], onClick: () => decor.buzzNeon(elapsed) });
+
+  // Click a monitor: tween in, show details; Esc / click outside / × returns.
+  const overlay = new ProjectOverlay(() => goHome());
+  const focusProject = (id: string) => {
+    const screen = monitors.getScreen(id);
+    const p = monitors.getProject(id);
+    if (!screen || !p) return;
+    hero.focus(screen, elapsed);
+    overlay.show(p);
+    history.replaceState(null, '', `#${encodeURIComponent(id)}`);
+  };
+  function goHome(): void {
+    if (!hero.isFocused) return;
+    overlay.hide();
+    hero.unfocus(elapsed);
+    history.replaceState(null, '', location.pathname + location.search);
+    renderer.domElement.focus?.();
+  }
+  pointer.add({
+    objects: [monitors.group],
+    onClick: (hit) => {
+      const id = monitors.projectIdOf(hit.object);
+      if (id && id !== overlay.openFor) focusProject(id);
+    },
+    onMove: (hit) => monitors.setHover(hit ? monitors.projectIdOf(hit.object) : undefined),
+  });
+  pointer.onMiss = goHome;
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') goHome();
+  });
+  const fromHash = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (id && monitors.getProject(id) && id !== overlay.openFor) focusProject(id);
+  };
+  addEventListener('hashchange', fromHash);
+
+  adapter.subscribe((projects) => {
+    monitors.setProjects(projects);
+    const open = overlay.openFor;
+    if (!open) return;
+    const p = projects.find((x) => x.id === open);
+    if (p) overlay.update(p);
+    else goHome();
+  });
 
   // Image-based lighting captured from the room itself (screens, window, lamp), refreshed periodically.
   const pmrem = new PMREMGenerator(renderer);
@@ -124,7 +171,8 @@ async function main(): Promise<void> {
     if (screen) hero.frameScreen(screen);
   };
   frameCam();
-  if (params.has('still')) hero.drift = 0;
+  if (params.has('still')) hero.drift = hero.homeDrift = 0;
+  if (!camId) fromHash();
 
   addEventListener('resize', () => {
     const w = container.clientWidth;

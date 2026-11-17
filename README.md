@@ -35,3 +35,8 @@ First time running shots: `npx playwright install chromium`.
 | `?weather=clear\|partly\|cloudy\|rain` | pin the weather instead of fetching it live |
 
 In dev, `window.__mock.set('tidepool', { attention: 'you', nextAction: '…' })` flips a screen live.
+
+## Interaction
+
+- Click a monitor to zoom in with a details panel (Jump in / Repo). Esc, the ×, or a click outside returns. Deep link: `#<projectId>`.
+- Click the D20 to roll, the viking to bonk, the lucky cat to wave, the desk lamp to switch it, the neon sign to make it buzz.
