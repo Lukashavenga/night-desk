@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
+  AdditiveBlending, BoxGeometry, CapsuleGeometry, SpotLight, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
   Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
   MeshStandardMaterial, PlaneGeometry, PointLight, Points, PointsMaterial, SRGBColorSpace, SphereGeometry,
   Sprite, SpriteMaterial, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3,
@@ -112,7 +112,7 @@ function fairyLights(points: Vector3[], perMeter = 9): { group: Group; update(t:
   g.add(bulbs);
   // A couple of soft lights so the string actually warms the wall.
   for (const k of [0.25, 0.75]) {
-    const l = new PointLight('#ffb060', 0.35, 1.6, 2);
+    const l = new PointLight('#ffb060', 0.9, 2.2, 2);
     l.position.copy(curve.getPointAt(k)).add(new Vector3(0, -0.05, 0.1));
     g.add(l);
   }
@@ -129,25 +129,31 @@ function fairyLights(points: Vector3[], perMeter = 9): { group: Group; update(t:
   };
 }
 
-/** Pink neon tube light (bare fluorescent-style bar) with metal end caps; flickers now and then. */
+/** Brass gallery light over the big framed print: warm glow, an old bulb that flickers now and then. */
 function neonSign(): { group: Group; update(t: number): void; buzz(now: number): void } {
   const g = new Group();
-  const L = 0.56;
-  const mat = new MeshBasicMaterial({ color: new Color('#ff4fc8').multiplyScalar(4), toneMapped: false });
-  const tube = new Mesh(new CylinderGeometry(0.014, 0.014, L, 20).rotateZ(Math.PI / 2), mat);
-  g.add(tube);
-  const metal = new MeshPhysicalMaterial({ color: '#2a2630', metalness: 0.9, roughness: 0.35 });
+  const L = 0.5;
+  const brass = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.3 });
+  const shade = new Mesh(new CylinderGeometry(0.032, 0.032, L, 24, 1, false, Math.PI * 0.15, Math.PI * 1.3).rotateZ(Math.PI / 2), brass);
+  shade.rotation.x = -0.5;
+  g.add(shade);
   for (const side of [-1, 1]) {
-    const cap = new Mesh(new CylinderGeometry(0.02, 0.02, 0.05, 16).rotateZ(Math.PI / 2), metal);
-    cap.position.x = side * (L / 2 + 0.02);
-    const clip = new Mesh(new BoxGeometry(0.03, 0.05, 0.05), metal);
-    clip.position.set(side * (L / 2 - 0.06), 0, -0.035);
-    g.add(cap, clip);
+    const cap = new Mesh(new CylinderGeometry(0.034, 0.034, 0.008, 24).rotateZ(Math.PI / 2), brass);
+    cap.position.x = side * L / 2;
+    const arm = new Mesh(new CylinderGeometry(0.005, 0.005, 0.14, 10), brass);
+    arm.rotation.x = Math.PI / 2 - 0.35;
+    arm.position.set(side * (L / 2 - 0.08), 0.02, -0.06);
+    g.add(cap, arm);
   }
-  const lights = [-0.22, 0.22].map((x) => {
-    const l = new PointLight('#ff4fc8', 1.6, 2.6, 2);
-    l.position.set(x, -0.06, 0.12);
-    g.add(l);
+  const mat = new MeshBasicMaterial({ color: new Color('#ffcf88').multiplyScalar(3.2), toneMapped: false });
+  const glowStrip = new Mesh(new BoxGeometry(L - 0.04, 0.006, 0.012), mat);
+  glowStrip.position.set(0, -0.026, 0.012);
+  g.add(glowStrip);
+  const lights = [-0.16, 0.16].map((x) => {
+    const l = new SpotLight('#ffbf6a', 2.4, 1.6, 0.95, 0.85, 1.6);
+    l.position.set(x, -0.03, 0.06);
+    l.target.position.set(x, -0.4, -0.05);
+    g.add(l, l.target);
     return l;
   });
   const base = mat.color.clone();
@@ -155,14 +161,55 @@ function neonSign(): { group: Group; update(t: number): void; buzz(now: number):
   return {
     group: g,
     update(t) {
-      if (t > flickerUntil + 6 && Math.random() < 0.0015) flickerUntil = t + 0.5 + Math.random() * 0.5;
-      const on = t < flickerUntil ? (Math.random() > 0.45 ? 1 : 0.1) : 1;
-      const hum = 0.97 + 0.03 * Math.sin(t * 120);
-      mat.color.copy(base).multiplyScalar(on * hum);
-      for (const l of lights) l.intensity = 1.6 * on;
+      if (t > flickerUntil + 8 && Math.random() < 0.001) flickerUntil = t + 0.35 + Math.random() * 0.3;
+      const on = t < flickerUntil ? (Math.random() > 0.5 ? 1 : 0.35) : 1;
+      mat.color.copy(base).multiplyScalar(on);
+      for (const l of lights) l.intensity = 2.4 * on;
     },
     buzz(now) {
-      flickerUntil = now + 0.9;
+      flickerUntil = now + 0.7;
+    },
+  };
+}
+
+/** A fat church candle on a brass holder, wax drips, a flickering flame and warm light. */
+function candle(): { group: Group; update(t: number): void } {
+  const g = new Group();
+  const brass = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.32 });
+  g.add(new Mesh(new CylinderGeometry(0.05, 0.058, 0.012, 32), brass));
+  const dish = new Mesh(new CylinderGeometry(0.045, 0.04, 0.01, 32), brass);
+  dish.position.y = 0.011;
+  g.add(dish);
+  const wax = new MeshPhysicalMaterial({ color: '#efe3c8', roughness: 0.55, sheen: 0.4, sheenColor: '#ffd9a0', emissive: '#ff9a40', emissiveIntensity: 0.08 });
+  const body = new Mesh(new CylinderGeometry(0.028, 0.03, 0.13, 28), wax);
+  body.position.y = 0.081;
+  body.castShadow = true;
+  g.add(body);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + i * 0.4;
+    const len = 0.02 + ((i * 37) % 10) * 0.006;
+    const drip = new Mesh(new CapsuleGeometry(0.0045, len, 4, 8), wax);
+    drip.position.set(Math.cos(a) * 0.029, 0.145 - len / 2, Math.sin(a) * 0.029);
+    g.add(drip);
+  }
+  const wick = new Mesh(new CylinderGeometry(0.0012, 0.0012, 0.012, 6), new MeshStandardMaterial({ color: '#111' }));
+  wick.position.y = 0.152;
+  g.add(wick);
+  const flameMat = new MeshBasicMaterial({ color: new Color('#ffb04a').multiplyScalar(6), toneMapped: false });
+  const flame = new Mesh(new SphereGeometry(0.008, 12, 8), flameMat);
+  flame.position.y = 0.168;
+  g.add(flame);
+  const light = new PointLight('#ff9a40', 0.9, 1.8, 2);
+  light.position.y = 0.2;
+  g.add(light);
+  g.name = 'candle';
+  return {
+    group: g,
+    update(t) {
+      const f = 0.85 + 0.1 * Math.sin(t * 11) + 0.05 * Math.sin(t * 27 + 1.7) + (Math.random() - 0.5) * 0.05;
+      light.intensity = 0.9 * f;
+      flame.scale.set(1, 2 * f, 1);
+      flame.position.x = Math.sin(t * 3) * 0.0015;
     },
   };
 }
@@ -312,9 +359,13 @@ export function buildDecor(opts: { particles: number }): Decor {
   group.add(lights.group);
 
   const neon = neonSign();
-  neon.group.position.set(0.07, 2.36, ROOM.wallZ + 0.07);
+  neon.group.position.set(0.2, 2.31, ROOM.wallZ + 0.08);
   neon.group.rotation.y = 0;
   group.add(neon.group);
+
+  const cndl = candle();
+  cndl.group.position.set(-1.05, deskY, 0.18);
+  group.add(cndl.group);
 
   group.add(books());
 
@@ -343,6 +394,7 @@ export function buildDecor(opts: { particles: number }): Decor {
       mug.update(t, dt);
       lights.update(t, t < boostUntil ? 1 : 0);
       neon.update(t);
+      cndl.update(t);
       const sunIn = Math.max(0, sky.sunDir.y > -0.02 ? sky.sunIntensity * (1 - sky.cloud * 0.8) : 0);
       motes.update(t, sunIn);
       kb.setBacklight(kbColor.setHSL(0.78 + Math.sin(t * 0.25) * 0.06, 0.9, 0.55));

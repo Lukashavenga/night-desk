@@ -55,3 +55,39 @@ export function leaningFrame(url: string, w: number, h: number, color = '#141014
   g.name = 'leaning_frame';
   return g;
 }
+
+/**
+ * A print in a dark walnut frame with a bevelled mat, hung flat on the wall. `portraitCrop`
+ * crops the art to the frame's aspect (cover-fit) so landscape art works in a portrait frame.
+ */
+export function framedPrint(url: string, w: number, h: number, portraitCrop = false): Group {
+  const g = new Group();
+  const wood = new MeshPhysicalMaterial({ color: '#3a2214', roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.25 });
+  const gilt = new MeshPhysicalMaterial({ color: '#a8803c', metalness: 1, roughness: 0.35 });
+  const b = 0.03;
+  for (const [pw, ph, x, y] of [[w + b * 2, b, 0, h / 2 + b / 2], [w + b * 2, b, 0, -h / 2 - b / 2], [b, h, -w / 2 - b / 2, 0], [b, h, w / 2 + b / 2, 0]]) {
+    const m = new Mesh(new BoxGeometry(pw, ph, 0.03), wood);
+    m.position.set(x, y, 0);
+    m.castShadow = true;
+    g.add(m);
+  }
+  for (const [pw, ph, x, y] of [[w, 0.004, 0, h / 2], [w, 0.004, 0, -h / 2], [0.004, h, -w / 2, 0], [0.004, h, w / 2, 0]]) {
+    const m = new Mesh(new BoxGeometry(pw, ph, 0.006), gilt);
+    m.position.set(x, y, 0.014);
+    g.add(m);
+  }
+  const mat = new MeshStandardMaterial({ roughness: 0.7 });
+  const map = applyPbr(mat, url, { normalStrength: 0.9, roughness: [0.6, 0.85] });
+  if (portraitCrop) {
+    // Show the centre slice of a landscape image.
+    map.repeat.set(0.56, 1);
+    map.offset.set(0.22, 0);
+  }
+  const art = new Mesh(new PlaneGeometry(w - 0.02, h - 0.02), mat);
+  art.position.z = 0.004;
+  const glass = new Mesh(new PlaneGeometry(w, h), new MeshPhysicalMaterial({ color: '#000', roughness: 0.06, transparent: true, opacity: 0.1, clearcoat: 1, depthWrite: false }));
+  glass.position.z = 0.012;
+  g.add(art, glass);
+  g.name = 'framed_print';
+  return g;
+}

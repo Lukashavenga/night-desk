@@ -6,7 +6,8 @@ import {
 import deskmatUrl from '../../assets/textures/deskmat.jpg';
 import wallUrl from '../../assets/textures/wall.jpg';
 import woodUrl from '../../assets/textures/wood.jpg';
-import panelUrl from '../../assets/textures/wall-grunge.jpg';
+import mossUrl from '../../assets/textures/moss.jpg';
+import wainscotUrl from '../../assets/textures/wainscot.jpg';
 import paintingUrl from '../../assets/art/dark-knight.jpg';
 import type { SkyState } from '../time/skyState';
 import { palette } from './palette';
@@ -71,8 +72,13 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const wallMat = new MeshStandardMaterial({ color: '#f0dde6' });
   applyPbr(wallMat, wallUrl, { normalStrength: 4, roughness: [0.78, 0.98], anisotropy: an });
   // Back wall: dark tongue-and-groove paneling, satin finish.
-  const panelMat = new MeshPhysicalMaterial({ color: '#f2e2ec' });
-  applyPbr(panelMat, panelUrl, { normalStrength: 5, roughness: [0.7, 0.95], anisotropy: an, repeat: [1, 1] });
+  // Deep moss-green chalk paint above, walnut raised-panel wainscot below.
+  const panelMat = new MeshStandardMaterial({ color: '#d8e6cf' });
+  applyPbr(panelMat, mossUrl, { normalStrength: 3, roughness: [0.82, 0.97], anisotropy: an });
+  const wainMat = new MeshPhysicalMaterial({ color: '#ffffff', clearcoat: 0.35, clearcoatRoughness: 0.3 });
+  applyPbr(wainMat, wainscotUrl, { normalStrength: 6, roughness: [0.38, 0.72], anisotropy: an });
+  const walnutMat = new MeshPhysicalMaterial({ color: '#6a3c20', clearcoat: 0.5, clearcoatRoughness: 0.28 });
+  applyPbr(walnutMat, woodUrl, { normalStrength: 3, roughness: [0.4, 0.7], anisotropy: an });
   const floorMat = new MeshStandardMaterial({ color: '#8a7a74' });
   applyPbr(floorMat, woodUrl, { normalStrength: 2.5, roughness: [0.4, 0.8], anisotropy: an });
   // Varnished wood: grain in the base layer, a glossy clearcoat on top.
@@ -109,6 +115,35 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   g.add(back);
   g.add(box(t, height, 3.2, panelMat, leftX - t / 2, height / 2, wallZ + 1.6, 1.4, 'wall_left'));
   g.add(box(t, height, 3.2, panelMat, rightX + t / 2, height / 2, wallZ + 1.6, 1.4, 'wall_right'));
+
+  // Walnut joinery over the paint: wainscot to chair-rail height, chair rail, pilasters
+  // dividing the green into framed bays, picture rail and crown moulding.
+  const WAIN = 1.12;
+  const wainZ = wallZ + 0.008;
+  const wainBox = (x0: number, x1: number, y0: number, y1: number) => {
+    const m = box(x1 - x0, y1 - y0, 0.016, wainMat, (x0 + x1) / 2, (y0 + y1) / 2, wainZ, WAIN);
+    m.name = 'wainscot';
+    g.add(m);
+  };
+  wainBox(leftX, win.x0, 0, WAIN);
+  wainBox(win.x1, rightX, 0, WAIN);
+  wainBox(win.x0, win.x1, 0, win.y0 - 0.04);
+  for (const side of [-1, 1]) {
+    const x = side < 0 ? leftX + 0.008 : rightX - 0.008;
+    const m = box(0.016, WAIN, 3.2, wainMat, x, WAIN / 2, wallZ + 1.6, WAIN);
+    g.add(m);
+  }
+  const rail = (y: number, h: number, d: number) => {
+    g.add(box(win.x0 - leftX, h, d, walnutMat, (leftX + win.x0) / 2, y, wallZ + d / 2, 0.8));
+    g.add(box(rightX - win.x1, h, d, walnutMat, (win.x1 + rightX) / 2, y, wallZ + d / 2, 0.8));
+  };
+  rail(WAIN + 0.02, 0.05, 0.04); // chair rail
+  rail(2.56, 0.04, 0.03); // picture rail
+  g.add(box(rightX - leftX, 0.14, 0.07, walnutMat, (leftX + rightX) / 2, height - 0.07, wallZ + 0.035, 0.8)); // crown
+  g.add(box(rightX - leftX, 0.1, 0.03, walnutMat, (leftX + rightX) / 2, 0.05, wallZ + 0.02, 0.8)); // skirting
+  for (const x of [win.x1 + 0.05, 1.02, rightX - 0.05]) {
+    g.add(box(0.07, height - WAIN - 0.2, 0.026, walnutMat, x, (WAIN + height - 0.14) / 2, wallZ + 0.013, 0.8));
+  }
 
   // Window: frame, mullions, sill and a faintly reflective pane.
   const fw = 0.06;
@@ -232,18 +267,18 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   };
   const shadeDir = new Vector3(-0.35, -1, 0.3).normalize();
   const shadeProfile = [[0.014, 0.0], [0.03, -0.018], [0.06, -0.07], [0.082, -0.1], [0.086, -0.108]].map(([x, y]) => new Vector2(x, y));
-  const enamel = new MeshPhysicalMaterial({ color: '#160c1e', roughness: 0.5, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.15, envMapIntensity: 0.5 });
+  const enamel = new MeshPhysicalMaterial({ color: '#1d2a22', roughness: 0.5, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.15, envMapIntensity: 0.5 });
   const shadeOut = new Mesh(new LatheGeometry(shadeProfile, 48), enamel);
   const shadeIn = new Mesh(
     new LatheGeometry(shadeProfile.map((v) => new Vector2(v.x - 0.002, v.y)), 48),
-    new MeshStandardMaterial({ color: '#b8a8c8', emissive: '#a050e0', emissiveIntensity: 0.35, roughness: 0.6, side: BackSide }),
+    new MeshStandardMaterial({ color: '#b8a8c8', emissive: '#ff8a30', emissiveIntensity: 0.5, roughness: 0.6, side: BackSide }),
   );
   const shade = new Group();
   shade.add(shadeOut, shadeIn);
   shade.position.copy(p2);
   shade.quaternion.setFromUnitVectors(new Vector3(0, -1, 0), shadeDir);
   shadeOut.castShadow = true;
-  const bulb = new Mesh(new SphereGeometry(0.022, 20, 14), new MeshBasicMaterial({ color: new Color('#e6a8ff').multiplyScalar(7), toneMapped: false }));
+  const bulb = new Mesh(new SphereGeometry(0.022, 20, 14), new MeshBasicMaterial({ color: new Color('#ffc070').multiplyScalar(7), toneMapped: false }));
   bulb.position.copy(p2).addScaledVector(shadeDir, 0.06);
   base.castShadow = true;
   lamp.add(base, rod(p0, p1, 0.0065), rod(p1, p2, 0.0055), knuckle(p0), knuckle(p1), knuckle(p2), shade, bulb);
@@ -272,21 +307,21 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const glassP = new Mesh(new PlaneGeometry(printW, printH), new MeshPhysicalMaterial({ color: '#000', roughness: 0.05, transparent: true, opacity: 0.1, depthWrite: false }));
   glassP.position.z = 0.006;
   print.add(mount, art, glassP);
-  print.position.set(0.47, 1.86, wallZ + 0.02);
+  print.position.set(0.66, 1.9, wallZ + 0.02);
   g.add(print);
   const brassP = new MeshPhysicalMaterial({ color: '#c8964a', roughness: 0.25, metalness: 1 });
   const picLight = new Mesh(new CylinderGeometry(0.011, 0.011, 0.15, 20), brassP);
   picLight.rotation.z = Math.PI / 2;
-  picLight.position.set(0.47, 1.86 + printH / 2 + fb + 0.035, wallZ + 0.09);
+  picLight.position.set(0.66, 1.9 + printH / 2 + fb + 0.035, wallZ + 0.09);
   const picArm = new Mesh(new CylinderGeometry(0.004, 0.004, 0.08, 10), brassP);
   picArm.rotation.x = Math.PI / 2 - 0.4;
-  picArm.position.set(0.47, 1.86 + printH / 2 + fb + 0.02, wallZ + 0.05);
+  picArm.position.set(0.66, 1.9 + printH / 2 + fb + 0.02, wallZ + 0.05);
   const picGlow = new Mesh(new BoxGeometry(0.12, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffd9a0').multiplyScalar(3), toneMapped: false }));
-  picGlow.position.set(0.47, picLight.position.y - 0.012, wallZ + 0.09);
+  picGlow.position.set(0.66, picLight.position.y - 0.012, wallZ + 0.09);
   g.add(picLight, picArm, picGlow);
   const picSpot = new SpotLight('#ffcf90', 1.6, 0.8, 0.9, 0.8, 1.5);
   picSpot.position.copy(picGlow.position);
-  picSpot.target.position.set(0.47, 1.82, wallZ);
+  picSpot.target.position.set(0.66, 1.86, wallZ);
   g.add(picSpot, picSpot.target);
 
   // Curtains live in their own module.
@@ -298,7 +333,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
     const strip = new Mesh(new BoxGeometry(rx1 - rx0 - 0.04, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffcf8a').multiplyScalar(2.5), toneMapped: false }));
     strip.position.set((rx0 + rx1) / 2, y - 0.033, wallZ + sd - 0.04);
     g.add(strip);
-    const l = new PointLight('#ffc070', 0.35, 0.9, 2);
+    const l = new PointLight('#ffb050', 0.6, 1.2, 2);
     l.position.set((rx0 + rx1) / 2 - 0.1, y - 0.06, wallZ + sd - 0.05);
     g.add(l);
   }
@@ -327,7 +362,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       m.position.set((rx0 + rx1) / 2, y - 0.03 - 0.06, wallZ + 0.002);
     }, 0.45);
   }
-  const lampLight = new PointLight('#c070ff', 1.3, 4, 2);
+  const lampLight = new PointLight('#ff9a3c', 1.9, 4, 2);
   lampLight.position.copy(bulb.position).addScaledVector(shadeDir, 0.03);
   lampLight.castShadow = true;
   lampLight.shadow.mapSize.set(512, 512);
@@ -349,7 +384,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   sun.name = 'sun';
   g.add(sun, sun.target);
 
-  const hemi = new HemisphereLight('#8a6ad0', '#3a2418', 0.5);
+  const hemi = new HemisphereLight('#6a5a7a', '#3a2214', 0.5);
   g.add(hemi);
 
   // Warm overhead key (practical bounce), stronger by day, lamp-coloured at night.
@@ -379,7 +414,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
     lampGroup: lamp,
     toggleLamp() {
       lampOn = !lampOn;
-      lampLight.intensity = lampOn ? 1.3 : 0;
+      lampLight.intensity = lampOn ? 1.9 : 0;
       bulbMat.color.copy(bulbOn).multiplyScalar(lampOn ? 1 : 0.02);
       return lampOn;
     },
@@ -390,10 +425,10 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       sun.color.copy(s.sunColor);
       sun.intensity = up ? s.sunIntensity * (1 - s.cloud * 0.75) * 1.7 : 0;
       sun.castShadow = up;
-      hemi.color.copy(s.zenith).lerp(s.horizon, 0.5);
-      hemi.intensity = 0.32 + s.ambient * 0.55;
+      hemi.color.copy(s.zenith).lerp(s.horizon, 0.5).lerp(lampC, 0.35);
+      hemi.intensity = 0.42 + s.ambient * 0.45;
       key.color.copy(tmpC.copy(s.horizon).lerp(lampC, 0.55)).lerp(lampC, s.night);
-      key.intensity = 3.5 + 6 * (1 - s.night);
+      key.intensity = 4.2 + 4.5 * (1 - s.night);
     },
   };
 }

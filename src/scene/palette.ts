@@ -7,9 +7,9 @@ export const palette = {
   hemiIntensity: 0.9,
   lamp: '#ffb066',
   lampIntensity: 1.8,
-  key: '#ffa25a',
+  key: '#ffb45a',
   keyIntensity: 11,
-  fill: '#7a64c8',
+  fill: '#3f6a78',
   shelfGlow: '#ff8a6a',
 
   skyTop: '#4a2e70',

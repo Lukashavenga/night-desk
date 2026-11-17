@@ -13,7 +13,7 @@ import { ROOM } from '../scene/room';
 import type { CrtBuild } from '../scene/crt';
 import type { FloatText } from './floatText';
 import { realIvy } from './plants';
-import { leaningFrame, tapedPoster } from './wallArt';
+import { framedPrint, leaningFrame, tapedPoster } from './wallArt';
 import oniUrl from '../../assets/art/oni.jpg';
 import vampiresUrl from '../../assets/channels/vampires.jpg';
 import redEyeUrl from '../../assets/channels/red-eye.jpg';
@@ -626,24 +626,21 @@ export function buildSetDressing(fx: FloatText): SetDressing {
 
   // Wall art: the oni poster taped beside the painting, two prints leaning on the low shelf.
   const oni = tapedPoster(oniUrl, 0.2, 0.267);
-  oni.position.set(0.84, 1.84, ROOM.wallZ + 0.012);
+  oni.position.set(0.94, 1.98, ROOM.wallZ + 0.012);
   oni.scale.setScalar(0.85);
   // The big poster under the pink neon tube, and more taped up around it.
-  const big = tapedPoster(vampiresUrl, 0.5, 0.375);
-  big.position.set(0.07, 2.04, ROOM.wallZ + 0.01);
-  big.rotation.z = 0.012;
+  const big = framedPrint(vampiresUrl, 0.5, 0.375);
+  big.position.set(0.2, 2.02, ROOM.wallZ + 0.03);
+  big.rotation.z = 0;
   group.add(big);
-  const lich = tapedPoster(lichUrl, 0.34, 0.255);
-  lich.position.set(0.66, 2.3, ROOM.wallZ + 0.011);
-  lich.rotation.z = 0.035;
+  const lich = framedPrint(lichUrl, 0.26, 0.34, true);
+  lich.position.set(0.66, 2.44, ROOM.wallZ + 0.03);
+  lich.rotation.z = 0.0;
   group.add(lich);
-  const cafe = tapedPoster(knightCafeUrl, 0.3, 0.225);
-  cafe.position.set(0.6, 2.62, ROOM.wallZ + 0.011);
-  cafe.rotation.z = -0.03;
-  group.add(cafe);
+
   oni.rotation.z = -0.03;
   group.add(oni);
-  const f1 = leaningFrame(vampiresUrl, 0.26, 0.2);
+  const f1 = leaningFrame(knightCafeUrl, 0.26, 0.2);
   f1.position.set(1.24, ROOM.shelfLow + 0.001, ROOM.wallZ + 0.07);
   f1.rotation.y = -0.08;
   group.add(f1);

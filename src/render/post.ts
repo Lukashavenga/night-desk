@@ -70,7 +70,7 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
     ? new DepthOfFieldEffect(camera, { focusDistance: 2.4, focusRange: 2.2, bokehScale: 1.15, resolutionScale: 0.5 })
     : undefined;
 
-  const grade = new HueSaturationEffect({ saturation: 0.14, hue: 0 });
+  const grade = new HueSaturationEffect({ saturation: 0.04, hue: 0.015 });
   const contrast = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.07 });
   const toneMapping = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
   const vignette = new VignetteEffect({ offset: 0.3, darkness: 0.55 });
