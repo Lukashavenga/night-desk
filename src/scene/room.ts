@@ -7,7 +7,7 @@ import deskmatUrl from '../../assets/textures/deskmat.jpg';
 import wallUrl from '../../assets/textures/wall.jpg';
 import woodUrl from '../../assets/textures/wood.jpg';
 import panelUrl from '../../assets/textures/panel.jpg';
-import lofotenUrl from '../../assets/textures/lofoten.jpg';
+import paintingUrl from '../../assets/art/dark-knight.jpg';
 import type { SkyState } from '../time/skyState';
 import { palette } from './palette';
 import { applyPbr, gradientTexture } from '../render/texTools';
@@ -249,42 +249,43 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   g.add(lamp);
 
   // Framed Lofoten print above the CRT wall, lit by a brass picture light.
-  const printW = 0.44;
-  const printH = 0.293;
+  // Gilded oil painting (portrait) above the CRT wall.
+  const printW = 0.27;
+  const printH = 0.405;
   const print = new Group();
-  print.name = 'print_lofoten';
-  const frameWood = new MeshPhysicalMaterial({ color: '#2a1a12', roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.25 });
-  const fb = 0.022;
+  print.name = 'painting_knight';
+  const frameWood = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 0.85, roughness: 0.34, clearcoat: 0.4, clearcoatRoughness: 0.3 });
+  const fb = 0.032;
   for (const [w, h, x, y] of [[printW + fb * 2, fb, 0, printH / 2 + fb / 2], [printW + fb * 2, fb, 0, -printH / 2 - fb / 2], [fb, printH, -printW / 2 - fb / 2, 0], [fb, printH, printW / 2 + fb / 2, 0]]) {
-    const m = new Mesh(new RoundedBoxGeometry(w, h, 0.024, 3, 0.005), frameWood);
+    const m = new Mesh(new RoundedBoxGeometry(w, h, 0.034, 3, 0.008), frameWood);
     m.position.set(x, y, 0);
     m.castShadow = true;
     print.add(m);
   }
   const printMat = new MeshStandardMaterial({ roughness: 0.8 });
-  applyPbr(printMat, lofotenUrl, { normalStrength: 0.6, roughness: [0.75, 0.9], anisotropy: an });
-  const mount = new Mesh(new PlaneGeometry(printW, printH), new MeshStandardMaterial({ color: '#efe6d6', roughness: 0.9 }));
+  applyPbr(printMat, paintingUrl, { normalStrength: 1.6, roughness: [0.45, 0.75], anisotropy: an });
+  const mount = new Mesh(new PlaneGeometry(printW, printH), new MeshStandardMaterial({ color: '#1a120c', roughness: 0.9 }));
   mount.position.z = 0.002;
-  const art = new Mesh(new PlaneGeometry(printW - 0.05, printH - 0.05), printMat);
+  const art = new Mesh(new PlaneGeometry(printW - 0.01, printH - 0.01), printMat);
   art.position.z = 0.003;
   const glassP = new Mesh(new PlaneGeometry(printW, printH), new MeshPhysicalMaterial({ color: '#000', roughness: 0.05, transparent: true, opacity: 0.1, depthWrite: false }));
   glassP.position.z = 0.006;
   print.add(mount, art, glassP);
-  print.position.set(-0.02, 1.8, wallZ + 0.014);
+  print.position.set(-0.04, 1.79, wallZ + 0.02);
   g.add(print);
   const brassP = new MeshPhysicalMaterial({ color: '#c8964a', roughness: 0.25, metalness: 1 });
-  const picLight = new Mesh(new CylinderGeometry(0.012, 0.012, 0.26, 20), brassP);
+  const picLight = new Mesh(new CylinderGeometry(0.012, 0.012, 0.2, 20), brassP);
   picLight.rotation.z = Math.PI / 2;
-  picLight.position.set(-0.02, 1.8 + printH / 2 + fb + 0.035, wallZ + 0.09);
+  picLight.position.set(-0.04, 1.79 + printH / 2 + fb + 0.035, wallZ + 0.09);
   const picArm = new Mesh(new CylinderGeometry(0.004, 0.004, 0.08, 10), brassP);
   picArm.rotation.x = Math.PI / 2 - 0.4;
-  picArm.position.set(-0.02, 1.8 + printH / 2 + fb + 0.02, wallZ + 0.05);
-  const picGlow = new Mesh(new BoxGeometry(0.22, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffd9a0').multiplyScalar(3), toneMapped: false }));
-  picGlow.position.set(-0.02, picLight.position.y - 0.012, wallZ + 0.09);
+  picArm.position.set(-0.04, 1.79 + printH / 2 + fb + 0.02, wallZ + 0.05);
+  const picGlow = new Mesh(new BoxGeometry(0.17, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffd9a0').multiplyScalar(3), toneMapped: false }));
+  picGlow.position.set(-0.04, picLight.position.y - 0.012, wallZ + 0.09);
   g.add(picLight, picArm, picGlow);
   const picSpot = new SpotLight('#ffcf90', 1.6, 0.8, 0.9, 0.8, 1.5);
   picSpot.position.copy(picGlow.position);
-  picSpot.target.position.set(-0.02, 1.72, wallZ);
+  picSpot.target.position.set(-0.04, 1.74, wallZ);
   g.add(picSpot, picSpot.target);
 
   // Linen curtains either side of the window; backlit by the sky (fake translucency).

@@ -6,7 +6,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import booksUrl from '../../assets/textures/books.jpg';
-import kittensUrl from '../../assets/textures/kittens.jpg';
+import kittensUrl from '../../assets/art/controller.jpg';
 import { ROOM } from '../scene/room';
 import { mechanicalKeyboard } from './keyboard';
 import { orchid, pothos } from './plants';

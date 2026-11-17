@@ -1,7 +1,8 @@
 import { Color, Group, type Mesh, type MeshPhysicalMaterial, type Object3D } from 'three';
 import type { Channel } from '../screens/channels';
 import { createCrtMaterial } from '../screens/crtMaterial';
-import { TerminalScreen, VibeScreen, type ScreenSource } from '../screens/screens';
+import type { ScreenSource } from '../screens/screens';
+import { InfoScreen, type DeskInfo } from '../screens/infoScreens';
 import { buildCrt, plateTexture, type CrtBuild } from './crt';
 import { heroSlot, type Slot } from './layout';
 
@@ -23,7 +24,7 @@ export class Monitors {
   private now = 0;
   private hoveredId?: string;
   private focusedId?: string;
-  terminal?: TerminalScreen;
+  private infoScreens: InfoScreen[] = [];
 
   /** Optional hook to add props to a CRT (by wall index). */
   dress?: (build: CrtBuild, slot: Slot, index: number) => void;
@@ -64,17 +65,18 @@ export class Monitors {
       this.group.remove(m.build.group);
     }
     this.monitors.clear();
+    this.infoScreens = [];
     channels.forEach((ch, i) => {
       const slot = heroSlot(i);
       const build = buildCrt(ch.id, slot.screenW, slot.variant);
-      const source: ScreenSource = ch.kind === 'terminal'
-        ? (this.terminal = new TerminalScreen(this.opts.screenRes))
-        : new VibeScreen(ch, i, Math.round(this.opts.screenRes * 0.67));
+      const info = new InfoScreen(ch.screen, ch.tint, i === 0 ? this.opts.screenRes : Math.round(this.opts.screenRes * 0.84), i / channels.length);
+      this.infoScreens.push(info);
+      const source: ScreenSource = info;
       const material = createCrtMaterial(source.texture, (i * 0.137) % 1, source.size, source.art, source.artXform);
       const u = material.uniforms;
       u.uTint.value = new Color(ch.tint);
       u.uBrightness.value = 1;
-      u.uEmissive.value = ch.kind === 'terminal' ? 2.0 : 1.45;
+      u.uEmissive.value = 2.0;
       build.screen.material = material;
       build.sticky.visible = !!ch.sticky;
       build.plate.material.map = plateTexture(ch.name);
@@ -87,6 +89,15 @@ export class Monitors {
       // Stagger the power-on so the wall flickers to life one tube at a time.
       this.monitors.set(ch.id, { channel: ch, slot, build, source, material, poweredAt: this.now + 0.25 + i * 0.18, hddUntil: 0 });
     });
+  }
+
+  /** Feed board + weather to every info screen. */
+  setInfo(info: DeskInfo): void {
+    for (const s of this.infoScreens) s.setInfo(info);
+  }
+
+  getChannel(id: string): Channel | undefined {
+    return this.monitors.get(id)?.channel;
   }
 
   update(t: number, dt: number): void {

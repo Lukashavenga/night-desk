@@ -151,7 +151,8 @@ export class Terminal {
     }
   }
 
-  open(): void {
+  open(view?: View): void {
+    if (view) this.view = view;
     this.openState = true;
     this.root.hidden = false;
     this.root.classList.remove('off');

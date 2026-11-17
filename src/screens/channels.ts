@@ -1,36 +1,33 @@
-import catUrl from '../../assets/channels/cat-knight.jpg';
-import glitchUrl from '../../assets/channels/glitch-eyes.jpg';
-import knightUrl from '../../assets/channels/knight.jpg';
-import lichUrl from '../../assets/channels/lich.jpg';
-import redEyeUrl from '../../assets/channels/red-eye.jpg';
-import vampiresUrl from '../../assets/channels/vampires.jpg';
+import type { InfoKind } from './infoScreens';
+
+/** Terminal views a monitor can open directly. */
+export type TerminalView = 'quests' | 'scrolls' | 'inbox' | 'vault' | 'usage';
 
 /**
- * What each CRT on the wall shows. The first is the way into the NIGHT//DESK terminal;
- * the rest are "vibe" channels: old-school artwork played through the tube.
+ * What each CRT on the wall shows: one big, glanceable piece of the day per tube.
+ * Order = wall position (0 = big centre tube, then top-left, top-right, bottom row L→R).
  */
 export interface Channel {
   id: string;
-  /** Name on the chin plate and on-screen display. */
+  /** Name on the chin plate. */
   name: string;
-  kind: 'terminal' | 'vibe';
-  art?: string;
-  /** Phosphor black-level tint for the tube. */
+  screen: InfoKind;
+  /** Phosphor colour. */
   tint: string;
-  /** Slow pan direction / zoom for the "camera" over the artwork. */
-  pan?: [number, number];
+  /** Clicking opens the terminal (optionally at a view); otherwise the camera zooms in. */
+  opens?: TerminalView | 'terminal';
   /** Decorative sticky note on this CRT. */
   sticky?: boolean;
 }
 
 export const CHANNELS: Channel[] = [
-  { id: 'terminal', name: 'NIGHT//DESK', kind: 'terminal', tint: '#76d6ff' },
-  { id: 'knight', name: 'KNIGHT CAFE', kind: 'vibe', art: knightUrl, tint: '#ff7b6b', pan: [0.6, -0.4] },
-  { id: 'vampires', name: 'AFTER HOURS', kind: 'vibe', art: vampiresUrl, tint: '#9a6bff', pan: [-0.7, 0.2] },
-  { id: 'cat-knight', name: 'SIR WHISKERS', kind: 'vibe', art: catUrl, tint: '#ff9a3c', pan: [0.4, 0.5], sticky: true },
-  { id: 'lich', name: 'THE LICH', kind: 'vibe', art: lichUrl, tint: '#4f7dff', pan: [-0.3, -0.6] },
-  { id: 'red-eye', name: 'RED EYE', kind: 'vibe', art: redEyeUrl, tint: '#ff3b3b', pan: [0.8, 0.1] },
-  { id: 'glitch', name: 'STATIC DREAMS', kind: 'vibe', art: glitchUrl, tint: '#c070ff', pan: [0.0, 0.8] },
+  { id: 'chronos', name: 'NIGHT//DESK', screen: 'chronos', tint: '#76d6ff', opens: 'terminal' },
+  { id: 'sky', name: 'SKY', screen: 'sky', tint: '#ffc247' },
+  { id: 'realms', name: 'REALMS', screen: 'realms', tint: '#ff6ad5' },
+  { id: 'quests', name: 'QUESTS', screen: 'quests', tint: '#46f5a0', opens: 'quests', sticky: true },
+  { id: 'ledger', name: 'LEDGER', screen: 'ledger', tint: '#b9ff6a' },
+  { id: 'mana', name: 'MANA', screen: 'mana', tint: '#7aa8ff', opens: 'usage' },
+  { id: 'omen', name: 'OMEN', screen: 'omen', tint: '#c48cff', opens: 'scrolls' },
 ];
 
-export const TERMINAL_ID = 'terminal';
+export const TERMINAL_ID = 'chronos';

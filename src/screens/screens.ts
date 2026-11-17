@@ -1,9 +1,8 @@
 import {
   CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, TextureLoader, Vector2, Vector4, type Texture,
 } from 'three';
-import fjordUrl from '../../assets/screens/fjord.png';
-import type { Channel } from './channels';
-import { themeImage, tintedArt } from './themes';
+/** Artwork played through a tube (kept for art channels). */
+export interface VibeConfig { name: string; art: string; pan?: [number, number] }
 
 export const SCREEN_FONT = 'VT323';
 const FONT = `${SCREEN_FONT}, Consolas, monospace`;
@@ -55,7 +54,7 @@ export class VibeScreen implements ScreenSource {
   private lastOsdKey = '';
   private readonly seed: number;
 
-  constructor(private readonly ch: Channel, private readonly index: number, width = 512) {
+  constructor(private readonly ch: VibeConfig, private readonly index: number, width = 512) {
     const k = canvas(width);
     this.ctx = k.ctx;
     this.texture = k.tex;
@@ -63,7 +62,7 @@ export class VibeScreen implements ScreenSource {
     this.seed = (index * 0.377) % 1;
     this.nextGlitch = 3 + this.seed * 6;
     this.nextOsd = 18 + this.seed * 20;
-    this.art = loader.load(ch.art!, (t) => {
+    this.art = loader.load(ch.art, (t) => {
       const img = t.image as HTMLImageElement;
       this.aspect = img.naturalWidth / img.naturalHeight;
     });
@@ -149,87 +148,3 @@ export class VibeScreen implements ScreenSource {
   }
 }
 
-/**
- * The entrance to the NIGHT//DESK terminal: fjord pixel art in cold phosphor, a title,
- * live status from the board and a blinking prompt.
- */
-export class TerminalScreen implements ScreenSource {
-  readonly texture: CanvasTexture;
-  readonly size: Vector2;
-  readonly artXform = new Vector4(1, 1, 0, 0);
-  glitch = 0;
-  private readonly ctx: CanvasRenderingContext2D;
-  private info = { you: 0, waiting: 0, total: 0 };
-  private lastKey = '';
-  private dirty = true;
-
-  constructor(width = 768) {
-    const k = canvas(width);
-    this.ctx = k.ctx;
-    this.texture = k.tex;
-    this.size = k.size;
-  }
-
-  setInfo(info: { you: number; waiting: number; total: number }): void {
-    this.info = info;
-    this.dirty = true;
-  }
-
-  update(t: number): void {
-    const key = `${Math.floor(t * 2) % 2}`;
-    if (!this.dirty && key === this.lastKey) return;
-    this.lastKey = key;
-    this.dirty = false;
-    this.draw(t);
-  }
-
-  private draw(t: number): void {
-    const { ctx } = this;
-    const W = ctx.canvas.width;
-    const H = ctx.canvas.height;
-    const s = W / 640;
-    const color = '#76d6ff';
-    ctx.fillStyle = '#020407';
-    ctx.fillRect(0, 0, W, H);
-    const pad = 64 * s;
-    const top = 118 * s;
-    const artH = H - top - 96 * s;
-    const img = themeImage(fjordUrl, () => (this.dirty = true));
-    if (img) {
-      const art = tintedArt(img, color);
-      const k = Math.max((W - pad * 2) / art.width, artH / art.height);
-      const cw = (W - pad * 2) / k;
-      const chh = artH / k;
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(art, (art.width - cw) / 2, (art.height - chh) / 2, cw, chh, pad, top, W - pad * 2, artH);
-      ctx.imageSmoothingEnabled = true;
-    }
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 3 * s;
-    ctx.strokeRect(pad, top, W - pad * 2, artH);
-    ctx.fillStyle = color;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 8 * s;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    ctx.font = `${Math.round(62 * s)}px ${FONT}`;
-    ctx.fillText('NIGHT//DESK', W / 2, 96 * s);
-    ctx.textAlign = 'left';
-    ctx.font = `${Math.round(30 * s)}px ${FONT}`;
-    const { you, waiting, total } = this.info;
-    const status = you ? `> ${you} quest${you > 1 ? 's' : ''} need${you > 1 ? '' : 's'} you · enter` : `> ${total} quests · ${waiting} waiting · enter`;
-    ctx.fillStyle = you ? '#ff6a5a' : color;
-    ctx.shadowColor = ctx.fillStyle;
-    ctx.fillText(status, pad, H - 42 * s);
-    if (Math.floor(t * 2) % 2 === 0) {
-      const w = ctx.measureText(status + ' ').width;
-      ctx.fillRect(pad + w, H - 64 * s, 14 * s, 24 * s);
-    }
-    ctx.shadowBlur = 0;
-    this.texture.needsUpdate = true;
-  }
-
-  dispose(): void {
-    this.texture.dispose();
-  }
-}

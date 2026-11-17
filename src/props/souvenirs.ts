@@ -13,6 +13,10 @@ import { ROOM } from '../scene/room';
 import type { CrtBuild } from '../scene/crt';
 import type { FloatText } from './floatText';
 import { realIvy } from './plants';
+import { leaningFrame, tapedPoster } from './wallArt';
+import oniUrl from '../../assets/art/oni.jpg';
+import vampiresUrl from '../../assets/channels/vampires.jpg';
+import redEyeUrl from '../../assets/channels/red-eye.jpg';
 
 const loader = new TextureLoader();
 function tex(url: string, repeat = 1): CanvasTexture | ReturnType<TextureLoader['load']> {
@@ -616,6 +620,20 @@ export function buildSetDressing(fx: FloatText): SetDressing {
     [v(-0.62, 1.96, wz + 0.06), v(-0.58, 1.8, wz + 0.08)],
     [v(-1.7, 2.1, wz + 0.25), v(-1.62, 1.8, wz + 0.32), v(-1.66, 1.45, wz + 0.36), v(-1.6, 1.2, wz + 0.38)],
   ], 60));
+
+  // Wall art: the oni poster taped beside the painting, two prints leaning on the low shelf.
+  const oni = tapedPoster(oniUrl, 0.2, 0.267);
+  oni.position.set(0.29, 1.77, ROOM.wallZ + 0.012);
+  oni.rotation.z = -0.03;
+  group.add(oni);
+  const f1 = leaningFrame(vampiresUrl, 0.26, 0.2);
+  f1.position.set(1.24, ROOM.shelfLow + 0.001, ROOM.wallZ + 0.07);
+  f1.rotation.y = -0.08;
+  group.add(f1);
+  const f2 = leaningFrame(redEyeUrl, 0.2, 0.15, '#2a1418');
+  f2.position.set(1.5, ROOM.shelfLow + 0.001, ROOM.wallZ + 0.1);
+  f2.rotation.y = -0.2;
+  group.add(f2);
 
   const chair = chairWithBlanket();
   chair.position.set(0.58, 0.4, 1.32);

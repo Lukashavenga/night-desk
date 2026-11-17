@@ -12,8 +12,9 @@ import { detectQuality } from './render/quality';
 import { Monitors } from './scene/monitors';
 import { buildRoom } from './scene/room';
 import { SCREEN_FONT } from './screens/screens';
+import type { TerminalView } from './screens/channels';
 import { CHANNELS, TERMINAL_ID } from './screens/channels';
-import { attentionOf } from './data/board';
+import type { Weather } from './data/weather';
 import { SceneTime } from './time/sceneTime';
 import { createSkyState, updateSkyState } from './time/skyState';
 import { buildOutside } from './world/outside';
@@ -67,7 +68,7 @@ async function main(): Promise<void> {
   const post = createPost(renderer, scene, hero.camera, quality);
 
   // Screens need the pixel font before the first draw.
-  await Promise.race([document.fonts.load(`40px ${SCREEN_FONT}`), new Promise((r) => setTimeout(r, 1500))]);
+  await Promise.race([Promise.all([document.fonts.load(`40px ${SCREEN_FONT}`), document.fonts.load('20px Silkscreen')]), new Promise((r) => setTimeout(r, 1500))]);
 
   const monitors = new Monitors({ screenRes: quality.screenRes });
   scene.add(monitors.group);
@@ -77,16 +78,15 @@ async function main(): Promise<void> {
   monitors.dress = dressing.dressCrt;
   const { store: board } = createBoard(params);
   monitors.setChannels(CHANNELS);
-  const syncTerminalScreen = () => {
-    const live = board.get().projects.filter((p) => p.status !== 'archived');
-    monitors.terminal?.setInfo({
-      you: live.filter((p) => attentionOf(p) === 'you').length,
-      waiting: live.filter((p) => attentionOf(p) === 'waiting').length,
-      total: live.length,
-    });
-  };
-  syncTerminalScreen();
-  board.subscribe(syncTerminalScreen);
+  // Info screens read the board and live weather.
+  let latestWeather: Weather | undefined;
+  const syncScreens = () => monitors.setInfo({ board: board.get(), weather: latestWeather, now: () => time.now() });
+  syncScreens();
+  board.subscribe(syncScreens);
+  weather.onChange((w) => {
+    latestWeather = w;
+    syncScreens();
+  });
 
   // Desk props: decor, clock, weather gadget, d20, viking bobblehead.
   const decor = buildDecor({ particles: quality.particles });
@@ -145,15 +145,15 @@ async function main(): Promise<void> {
   const codex = new Terminal(board, () => void closeCodex());
   weather.onChange((w) => codex.setWeather(w));
   let codexTimer: number | undefined;
-  const openCodex = () => {
-    const screen = monitors.getScreen(TERMINAL_ID);
+  const openCodex = (from = TERMINAL_ID, view?: TerminalView) => {
+    const screen = monitors.getScreen(from);
     if (!screen || codex.isOpen) return;
-    focused = TERMINAL_ID;
+    focused = from;
     hero.focus(screen, elapsed, { fill: 0.86, shift: 0 });
-    monitors.setFocused(TERMINAL_ID);
+    monitors.setFocused(from);
     history.replaceState(null, '', '#codex');
     window.clearTimeout(codexTimer);
-    codexTimer = window.setTimeout(() => codex.open(), 850);
+    codexTimer = window.setTimeout(() => codex.open(view), 850);
   };
   async function closeCodex(): Promise<void> {
     window.clearTimeout(codexTimer);
@@ -169,7 +169,8 @@ async function main(): Promise<void> {
     objects: [monitors.group],
     onClick: (hit) => {
       const id = monitors.channelIdOf(hit.object);
-      if (id === TERMINAL_ID) openCodex();
+      const ch = id ? monitors.getChannel(id) : undefined;
+      if (id && ch?.opens) openCodex(id, ch.opens === 'terminal' ? undefined : ch.opens);
       else if (id && id !== focused) focusChannel(id);
       else if (id && id === focused) goHome();
     },
