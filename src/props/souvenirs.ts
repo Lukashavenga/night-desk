@@ -12,6 +12,7 @@ import { crtDims, type Slot } from '../scene/layout';
 import { ROOM } from '../scene/room';
 import type { CrtBuild } from '../scene/crt';
 import type { FloatText } from './floatText';
+import { realIvy } from './plants';
 
 const loader = new TextureLoader();
 function tex(url: string, repeat = 1): CanvasTexture | ReturnType<TextureLoader['load']> {
@@ -608,13 +609,13 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 
   // Ivy garland across the top-left of the frame with strands hanging down past the window.
-  group.add(ivy([
+  group.add(realIvy([
     [v(-1.75, 2.12, wz + 0.12), v(-1.4, 2.0, wz + 0.1), v(-1.05, 2.06, wz + 0.08), v(-0.7, 1.95, wz + 0.06), v(-0.35, 2.03, wz + 0.04), v(-0.05, 1.98, wz)],
     [v(-1.42, 2.01, wz + 0.1), v(-1.47, 1.82, wz + 0.13), v(-1.4, 1.62, wz + 0.15), v(-1.46, 1.42, wz + 0.14)],
     [v(-1.0, 2.05, wz + 0.08), v(-0.96, 1.86, wz + 0.1), v(-1.02, 1.7, wz + 0.11)],
     [v(-0.62, 1.96, wz + 0.06), v(-0.58, 1.8, wz + 0.08)],
     [v(-1.7, 2.1, wz + 0.25), v(-1.62, 1.8, wz + 0.32), v(-1.66, 1.45, wz + 0.36), v(-1.6, 1.2, wz + 0.38)],
-  ], 130));
+  ], 60));
 
   const chair = chairWithBlanket();
   chair.position.set(0.58, 0.4, 1.32);

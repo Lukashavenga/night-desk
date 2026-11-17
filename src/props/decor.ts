@@ -1,14 +1,15 @@
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
-  DoubleSide, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
-  MeshStandardMaterial, Object3D, PlaneGeometry, PointLight, Points, PointsMaterial, SRGBColorSpace, SphereGeometry,
+  Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
+  MeshStandardMaterial, PlaneGeometry, PointLight, Points, PointsMaterial, SRGBColorSpace, SphereGeometry,
   Sprite, SpriteMaterial, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import booksUrl from '../../assets/textures/books.jpg';
 import kittensUrl from '../../assets/textures/kittens.jpg';
 import { ROOM } from '../scene/room';
+import { mechanicalKeyboard } from './keyboard';
+import { orchid, pothos } from './plants';
 import type { SkyState } from '../time/skyState';
 
 const loader = new TextureLoader();
@@ -28,47 +29,6 @@ function softDot(inner = 'rgba(255,255,255,1)'): CanvasTexture {
 }
 
 // ---------------------------------------------------------------------------
-
-/** Compact mechanical keyboard with sculpted caps and a purple/pink underglow. */
-function keyboard(): { group: Group; glow: MeshBasicMaterial } {
-  const g = new Group();
-  const caseMat = new MeshPhysicalMaterial({ color: '#2a2630', roughness: 0.35, metalness: 0.4, clearcoat: 0.5 });
-  const body = new Mesh(new RoundedBoxGeometry(0.44, 0.022, 0.15, 3, 0.006), caseMat);
-  body.position.y = 0.011;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  g.add(body);
-  const glowMat = new MeshBasicMaterial({ color: new Color('#b34dff').multiplyScalar(2.2), toneMapped: false });
-  const glow = new Mesh(new BoxGeometry(0.43, 0.003, 0.14), glowMat);
-  glow.position.y = 0.0235;
-  g.add(glow);
-  const rows = [14, 14, 13, 12, 9];
-  const keyGeo = new RoundedBoxGeometry(0.0255, 0.012, 0.0255, 2, 0.003);
-  const count = rows.reduce((a, b) => a + b, 0);
-  const capMat = new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.5, clearcoat: 0.3 });
-  const caps = new InstancedMesh(keyGeo, capMat, count);
-  const m = new Matrix4();
-  const palette = [new Color('#3b3550'), new Color('#4a4064'), new Color('#d8b04a'), new Color('#e05a8a')];
-  let i = 0;
-  rows.forEach((n, r) => {
-    const z = -0.055 + r * 0.0275;
-    const rowW = 0.41;
-    const step = rowW / n;
-    for (let k = 0; k < n; k++) {
-      const wide = (r === 4 && k === 4) ? 4.5 : 1;
-      m.makeScale(wide > 1 ? 4.2 : step / 0.0275, 1 + (4 - r) * 0.06, 1).setPosition(-rowW / 2 + step * (k + 0.5), 0.03, z);
-      caps.setMatrixAt(i, m);
-      const accent = (r === 0 && k === 0) || (r === 2 && k === n - 1) ? palette[3] : wide > 1 ? palette[2] : palette[(k + r) % 5 === 0 ? 1 : 0];
-      caps.setColorAt(i, accent);
-      i++;
-    }
-  });
-  caps.count = i;
-  caps.castShadow = true;
-  g.add(caps);
-  g.name = 'keyboard';
-  return { group: g, glow: glowMat };
-}
 
 /** Dark ceramic mug with coffee and rising steam sprites. */
 function mugWithSteam(particles: number): { group: Group; update(t: number, dt: number): void } {
@@ -300,59 +260,6 @@ function photoFrame(): Group {
   return holder;
 }
 
-/** Potted trailing plant from leaf cards. */
-function plant(): Group {
-  const g = new Group();
-  const pot = new Mesh(
-    new LatheGeometry([[0, 0], [0.05, 0], [0.062, 0.1], [0.066, 0.104], [0.06, 0.104], [0, 0.09]].map(([x, y]) => new Vector2(x, y)), 32),
-    new MeshPhysicalMaterial({ color: '#b5653a', roughness: 0.75 }),
-  );
-  pot.castShadow = true;
-  g.add(pot);
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 96;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.moveTo(32, 94);
-  ctx.bezierCurveTo(0, 60, 4, 16, 32, 2);
-  ctx.bezierCurveTo(60, 16, 64, 60, 32, 94);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(32, 92);
-  ctx.lineTo(32, 10);
-  ctx.stroke();
-  const alpha = new CanvasTexture(c);
-  const leafMat = new MeshStandardMaterial({ color: '#3f7a3a', roughness: 0.55, alphaMap: alpha, alphaTest: 0.5, side: DoubleSide, map: alpha });
-  const leafGeo = new PlaneGeometry(0.05, 0.075);
-  leafGeo.translate(0, 0.0375, 0);
-  const n = 34;
-  const leaves = new InstancedMesh(leafGeo, leafMat, n);
-  const o = new Object3D();
-  let seed = 3;
-  const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const tints = ['#4f8a3f', '#3d7034', '#6a9c48', '#2f5c2c'];
-  for (let i = 0; i < n; i++) {
-    const a = r() * Math.PI * 2;
-    const trailing = i > 20;
-    const rad = trailing ? 0.07 + r() * 0.05 : r() * 0.05;
-    const y = trailing ? 0.09 - r() * 0.12 : 0.1 + r() * 0.12;
-    o.position.set(Math.cos(a) * rad, y, Math.sin(a) * rad);
-    o.rotation.set(trailing ? 2.2 + r() * 0.6 : -0.4 + r() * 0.8, a + Math.PI / 2, (r() - 0.5) * 0.8);
-    const s = 0.7 + r() * 0.6;
-    o.scale.set(s, s, s);
-    o.updateMatrix();
-    leaves.setMatrixAt(i, o.matrix);
-    leaves.setColorAt(i, new Color(tints[i % 4]));
-  }
-  leaves.castShadow = true;
-  g.add(leaves);
-  return g;
-}
-
 /** Dust motes drifting in the sunbeam; visible only while the sun shines in. */
 function dust(count: number): { points: Points; update(t: number, sunAmount: number): void } {
   const geo = new BufferGeometry();
@@ -399,8 +306,10 @@ export function buildDecor(opts: { particles: number }): Decor {
   const group = new Group();
   group.name = 'decor';
 
-  const kb = keyboard();
+  const kb = mechanicalKeyboard();
   kb.group.position.set(0.05, deskY + 0.002, 0.3);
+  kb.group.scale.setScalar(1.3);
+  const kbColor = new Color();
   group.add(kb.group);
 
   const mug = mugWithSteam(opts.particles);
@@ -430,10 +339,14 @@ export function buildDecor(opts: { particles: number }): Decor {
   frame.rotation.y = 0.35;
   group.add(frame);
 
-  const p = plant();
+  const p = pothos();
   // On the window sill, silhouetted against the sky.
   p.position.set(-1.62, ROOM.window.y0 - 0.0, ROOM.wallZ + 0.06);
   group.add(p);
+  const orc = orchid();
+  orc.position.set(-0.96, deskY, -0.24);
+  orc.rotation.y = 0.5;
+  group.add(orc);
 
   const motes = dust(260 * opts.particles);
   group.add(motes.points);
@@ -447,7 +360,7 @@ export function buildDecor(opts: { particles: number }): Decor {
       neon.update(t);
       const sunIn = Math.max(0, sky.sunDir.y > -0.02 ? sky.sunIntensity * (1 - sky.cloud * 0.8) : 0);
       motes.update(t, sunIn);
-      kb.glow.color.setHSL(0.78 + Math.sin(t * 0.25) * 0.06, 0.9, 0.5).multiplyScalar(2.2);
+      kb.setBacklight(kbColor.setHSL(0.78 + Math.sin(t * 0.25) * 0.06, 0.9, 0.55));
     },
     celebrate(now) {
       boostUntil = now + 2.5;

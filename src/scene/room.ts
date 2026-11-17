@@ -1,11 +1,13 @@
 import {
-  AdditiveBlending, BackSide, BoxGeometry, Color, LatheGeometry, Vector2, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
+  AdditiveBlending, BackSide, BoxGeometry, CanvasTexture, Color, DoubleSide, LatheGeometry, RepeatWrapping, SRGBColorSpace, Vector2, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
   MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, PointLight,
   SphereGeometry, SpotLight, Vector3,
 } from 'three';
 import deskmatUrl from '../../assets/textures/deskmat.jpg';
 import wallUrl from '../../assets/textures/wall.jpg';
 import woodUrl from '../../assets/textures/wood.jpg';
+import panelUrl from '../../assets/textures/panel.jpg';
+import lofotenUrl from '../../assets/textures/lofoten.jpg';
 import type { SkyState } from '../time/skyState';
 import { palette } from './palette';
 import { applyPbr, gradientTexture } from '../render/texTools';
@@ -67,6 +69,9 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const an = opts.anisotropy;
   const wallMat = new MeshStandardMaterial({ color: '#f0dde6' });
   applyPbr(wallMat, wallUrl, { normalStrength: 4, roughness: [0.78, 0.98], anisotropy: an });
+  // Back wall: dark tongue-and-groove paneling, satin finish.
+  const panelMat = new MeshPhysicalMaterial({ color: '#e2cfc2', clearcoat: 0.15, clearcoatRoughness: 0.4 });
+  applyPbr(panelMat, panelUrl, { normalStrength: 4, roughness: [0.42, 0.8], anisotropy: an });
   const floorMat = new MeshStandardMaterial({ color: '#8a7a74' });
   applyPbr(floorMat, woodUrl, { normalStrength: 2.5, roughness: [0.4, 0.8], anisotropy: an });
   // Varnished wood: grain in the base layer, a glossy clearcoat on top.
@@ -96,10 +101,10 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   // Back wall around the window opening (a real hole: the city is outside).
   const back = new Group();
   back.name = 'wall_back';
-  back.add(box(win.x0 - leftX, height, t, wallMat, (leftX + win.x0) / 2, height / 2, wz, 1.4));
-  back.add(box(rightX - win.x1, height, t, wallMat, (win.x1 + rightX) / 2, height / 2, wz, 1.4));
-  back.add(box(win.x1 - win.x0, win.y0, t, wallMat, (win.x0 + win.x1) / 2, win.y0 / 2, wz, 1.4));
-  back.add(box(win.x1 - win.x0, height - win.y1, t, wallMat, (win.x0 + win.x1) / 2, (win.y1 + height) / 2, wz, 1.4));
+  back.add(box(win.x0 - leftX, height, t, panelMat, (leftX + win.x0) / 2, height / 2, wz, 1.1));
+  back.add(box(rightX - win.x1, height, t, panelMat, (win.x1 + rightX) / 2, height / 2, wz, 1.1));
+  back.add(box(win.x1 - win.x0, win.y0, t, panelMat, (win.x0 + win.x1) / 2, win.y0 / 2, wz, 1.1));
+  back.add(box(win.x1 - win.x0, height - win.y1, t, panelMat, (win.x0 + win.x1) / 2, (win.y1 + height) / 2, wz, 1.1));
   g.add(back);
   g.add(box(t, height, 3.2, wallMat, leftX - t / 2, height / 2, wallZ + 1.6, 1.4, 'wall_left'));
   g.add(box(t, height, 3.2, wallMat, rightX + t / 2, height / 2, wallZ + 1.6, 1.4, 'wall_right'));
@@ -243,6 +248,94 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   lamp.add(base, rod(p0, p1, 0.0065), rod(p1, p2, 0.0055), knuckle(p0), knuckle(p1), knuckle(p2), shade, bulb);
   g.add(lamp);
 
+  // Framed Lofoten print above the CRT wall, lit by a brass picture light.
+  const printW = 0.44;
+  const printH = 0.293;
+  const print = new Group();
+  print.name = 'print_lofoten';
+  const frameWood = new MeshPhysicalMaterial({ color: '#2a1a12', roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.25 });
+  const fb = 0.022;
+  for (const [w, h, x, y] of [[printW + fb * 2, fb, 0, printH / 2 + fb / 2], [printW + fb * 2, fb, 0, -printH / 2 - fb / 2], [fb, printH, -printW / 2 - fb / 2, 0], [fb, printH, printW / 2 + fb / 2, 0]]) {
+    const m = new Mesh(new RoundedBoxGeometry(w, h, 0.024, 3, 0.005), frameWood);
+    m.position.set(x, y, 0);
+    m.castShadow = true;
+    print.add(m);
+  }
+  const printMat = new MeshStandardMaterial({ roughness: 0.8 });
+  applyPbr(printMat, lofotenUrl, { normalStrength: 0.6, roughness: [0.75, 0.9], anisotropy: an });
+  const mount = new Mesh(new PlaneGeometry(printW, printH), new MeshStandardMaterial({ color: '#efe6d6', roughness: 0.9 }));
+  mount.position.z = 0.002;
+  const art = new Mesh(new PlaneGeometry(printW - 0.05, printH - 0.05), printMat);
+  art.position.z = 0.003;
+  const glassP = new Mesh(new PlaneGeometry(printW, printH), new MeshPhysicalMaterial({ color: '#000', roughness: 0.05, transparent: true, opacity: 0.1, depthWrite: false }));
+  glassP.position.z = 0.006;
+  print.add(mount, art, glassP);
+  print.position.set(-0.02, 1.8, wallZ + 0.014);
+  g.add(print);
+  const brassP = new MeshPhysicalMaterial({ color: '#c8964a', roughness: 0.25, metalness: 1 });
+  const picLight = new Mesh(new CylinderGeometry(0.012, 0.012, 0.26, 20), brassP);
+  picLight.rotation.z = Math.PI / 2;
+  picLight.position.set(-0.02, 1.8 + printH / 2 + fb + 0.035, wallZ + 0.09);
+  const picArm = new Mesh(new CylinderGeometry(0.004, 0.004, 0.08, 10), brassP);
+  picArm.rotation.x = Math.PI / 2 - 0.4;
+  picArm.position.set(-0.02, 1.8 + printH / 2 + fb + 0.02, wallZ + 0.05);
+  const picGlow = new Mesh(new BoxGeometry(0.22, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffd9a0').multiplyScalar(3), toneMapped: false }));
+  picGlow.position.set(-0.02, picLight.position.y - 0.012, wallZ + 0.09);
+  g.add(picLight, picArm, picGlow);
+  const picSpot = new SpotLight('#ffcf90', 1.6, 0.8, 0.9, 0.8, 1.5);
+  picSpot.position.copy(picGlow.position);
+  picSpot.target.position.set(-0.02, 1.72, wallZ);
+  g.add(picSpot, picSpot.target);
+
+  // Linen curtains either side of the window; backlit by the sky (fake translucency).
+  const linen = document.createElement('canvas');
+  linen.width = linen.height = 256;
+  const lctx = linen.getContext('2d')!;
+  lctx.fillStyle = '#b89c78';
+  lctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 256; i += 2) {
+    lctx.fillStyle = 'rgba(80,60,40,' + (0.04 + Math.random() * 0.05) + ')';
+    lctx.fillRect(0, i, 256, 1);
+    lctx.fillStyle = 'rgba(255,255,255,' + (0.03 + Math.random() * 0.04) + ')';
+    lctx.fillRect(i, 0, 1, 256);
+  }
+  const linenTex = new CanvasTexture(linen);
+  linenTex.colorSpace = SRGBColorSpace;
+  linenTex.wrapS = linenTex.wrapT = RepeatWrapping;
+  linenTex.repeat.set(3, 6);
+  const curtainMat = new MeshStandardMaterial({ map: linenTex, roughness: 0.95, side: DoubleSide, emissive: '#000000' });
+  const curtain = (width: number, x: number, folds: number, seed: number) => {
+    const h = win.y1 - win.y0 + 0.25;
+    const geo = new PlaneGeometry(width, h, 60, 30);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getX(i) / width + 0.5;
+      const v = p.getY(i) / h + 0.5; // 0 bottom, 1 top
+      const depth = 0.045 + 0.015 * (1 - v);
+      const z = Math.sin(u * folds * Math.PI * 2 + seed) * depth + Math.sin(u * folds * 5.1 + seed * 2) * 0.006;
+      const gather = 1 - v * 0.12; // a little narrower where it's gathered at the top
+      p.setXYZ(i, p.getX(i) * gather, p.getY(i), z + (1 - v) * 0.03);
+    }
+    geo.computeVertexNormals();
+    const m = new Mesh(geo, curtainMat);
+    m.position.set(x, win.y0 + h / 2 - 0.02, wallZ + 0.06);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    g.add(m);
+  };
+  curtain(0.34, win.x0 + 0.08, 3.5, 0.4);
+  curtain(0.3, win.x1 + 0.06, 3, 1.7);
+
+  // Warm LED strips under the shelf boards.
+  for (const y of [ROOM.shelfLow, ROOM.shelfHigh]) {
+    const strip = new Mesh(new BoxGeometry(rx1 - rx0 - 0.04, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffcf8a').multiplyScalar(2.5), toneMapped: false }));
+    strip.position.set((rx0 + rx1) / 2, y - 0.033, wallZ + sd - 0.04);
+    g.add(strip);
+    const l = new PointLight('#ffc070', 0.35, 0.9, 2);
+    l.position.set((rx0 + rx1) / 2 - 0.1, y - 0.06, wallZ + sd - 0.05);
+    g.add(l);
+  }
+
   // Old-school AO decals: soft dark gradients where surfaces meet.
   const aoMat = new MeshBasicMaterial({ map: gradientTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   const aoStrip = (w: number, h: number, setup: (m: Mesh) => void, opacity = 0.6) => {
@@ -324,6 +417,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       return lampOn;
     },
     applySky(s: SkyState) {
+      curtainMat.emissive.copy(s.horizon).lerp(s.glow, 0.4).multiplyScalar(0.05 * (1 - s.night) + 0.01);
       const up = s.sunDir.y > -0.03;
       sun.position.copy(sunTarget).addScaledVector(s.sunDir, 9);
       sun.color.copy(s.sunColor);

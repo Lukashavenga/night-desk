@@ -1,4 +1,4 @@
-import { Color, Group, type Mesh, type Object3D } from 'three';
+import { Color, Group, type Mesh, type MeshPhysicalMaterial, type Object3D } from 'three';
 import type { Project, ScreenState } from '../data';
 import { screenStateOf } from '../data';
 import { createCrtMaterial } from '../screens/crtMaterial';
@@ -37,6 +37,7 @@ export class Monitors {
   private layoutKey = '';
   private now = 0;
   private hoveredId?: string;
+  private focusedId?: string;
 
   /** Optional hook to add props to a CRT (by hero slot index) whenever the wall is rebuilt. */
   dress?: (build: CrtBuild, slot: Slot, index: number) => void;
@@ -64,6 +65,11 @@ export class Monitors {
     this.hoveredId = id;
   }
 
+  /** The zoomed-in tube loses its glass reflections so the picture reads cleanly. */
+  setFocused(id: string | undefined): void {
+    this.focusedId = id;
+  }
+
   getProject(id: string): Project | undefined {
     return this.monitors.get(id)?.project;
   }
@@ -85,7 +91,11 @@ export class Monitors {
       const u = m.material.uniforms;
       u.uTime.value = t;
       u.uPowerT.value = t - m.poweredAt;
-      const hv = this.hoveredId === m.project.id ? 1 : 0;
+      const glassMat = m.build.glass.material as MeshPhysicalMaterial;
+      const glassTarget = this.focusedId === m.project.id ? 0 : 1;
+      glassMat.opacity += (glassTarget - glassMat.opacity) * Math.min(1, dt * 4);
+      m.build.glass.visible = glassMat.opacity > 0.01;
+      const hv = this.hoveredId === m.project.id && !this.focusedId ? 1 : 0;
       u.uHover.value += (hv - u.uHover.value) * Math.min(1, dt * 10);
       const state = m.state ?? 'active';
       if (t > m.hddUntil && Math.random() < HDD_RATE[state] * dt) m.hddUntil = t + 0.08 + Math.random() * 0.35;

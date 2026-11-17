@@ -118,12 +118,14 @@ async function main(): Promise<void> {
     const p = monitors.getProject(id);
     if (!screen || !p) return;
     hero.focus(screen, elapsed);
+    monitors.setFocused(id);
     overlay.show(p);
     history.replaceState(null, '', `#${encodeURIComponent(id)}`);
   };
   function goHome(): void {
     if (!hero.isFocused) return;
     overlay.hide();
+    monitors.setFocused(undefined);
     hero.unfocus(elapsed);
     history.replaceState(null, '', location.pathname + location.search);
     renderer.domElement.focus?.();

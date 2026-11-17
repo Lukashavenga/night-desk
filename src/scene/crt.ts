@@ -196,7 +196,8 @@ export function buildCrt(projectId: string, screenW: number, variant: CrtVariant
   screen.position.set(0, chin + sh / 2, 0.0012);
   screen.name = `screen_${projectId}`;
   screen.userData.projectId = projectId;
-  const glass = new Mesh(tube, glassMat);
+  // Per-CRT copy so a zoomed-in tube can fade its reflections out.
+  const glass = new Mesh(tube, glassMat.clone());
   glass.position.set(0, chin + sh / 2, 0.0024);
   glass.renderOrder = 2;
 
