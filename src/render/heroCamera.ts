@@ -3,8 +3,8 @@ import { Box3, PerspectiveCamera, Vector3, type Mesh } from 'three';
 /** Fixed hero framing with a slow, non-repeating-looking drift. */
 export class HeroCamera {
   readonly camera: PerspectiveCamera;
-  readonly basePos = new Vector3(0.0, 1.5, 2.55);
-  readonly baseTarget = new Vector3(0.0, 1.17, -0.2);
+  readonly basePos = new Vector3(0.02, 1.42, 2.2);
+  readonly baseTarget = new Vector3(-0.06, 1.17, -0.2);
   private pos = new Vector3();
   private target = new Vector3();
   drift = 1;

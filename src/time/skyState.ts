@@ -3,12 +3,15 @@ import { Color, MathUtils, Vector3 } from 'three';
 import { AMSTERDAM } from './sceneTime';
 
 /**
- * World orientation: the window looks along -z, which faces WEST, so sunsets happen
- * through the window. +x is north, -x south, +z east.
+ * Compass bearing the back wall (and window) faces. World -z points this way. WSW puts the
+ * late-autumn/winter sunset inside the window, which sits left of the CRT wall.
  */
+export const WINDOW_FACING_AZ = 255;
+
+/** suncalc azimuth/altitude (degrees; azimuth clockwise from north) → world direction. */
 export function directionFromAzAlt(azimuthDeg: number, altitudeDeg: number, out = new Vector3()): Vector3 {
-  // suncalc v2: degrees, azimuth clockwise from north (0 N, 90 E, 180 S, 270 W).
-  const az = MathUtils.degToRad(azimuthDeg);
+  // With facing 270 (west): x = north, z = east. Rotate so WINDOW_FACING_AZ maps to -z.
+  const az = MathUtils.degToRad(azimuthDeg + (270 - WINDOW_FACING_AZ));
   const alt = MathUtils.degToRad(altitudeDeg);
   const c = Math.cos(alt);
   return out.set(c * Math.cos(az), Math.sin(alt), c * Math.sin(az)).normalize();

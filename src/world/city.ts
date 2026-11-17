@@ -156,8 +156,8 @@ export function buildCity(): City {
   // Two rows of canal houses along the far bank, plus a taller hazy third row.
   const rows = [
     { z: BANK_Z, x0: -175, x1: 70, hMin: 13, hMax: 19, depth: 14 },
-    { z: BANK_Z - 22, x0: -190, x1: 80, hMin: 16, hMax: 24, depth: 14 },
-    { z: BANK_Z - 60, x0: -230, x1: 120, hMin: 18, hMax: 34, depth: 20 },
+    { z: BANK_Z - 22, x0: -190, x1: 80, hMin: 13, hMax: 19, depth: 14 },
+    { z: BANK_Z - 90, x0: -260, x1: 140, hMin: 12, hMax: 22, depth: 20 },
   ];
   rows.forEach((row, ri) => {
     let x = row.x0;
@@ -176,7 +176,7 @@ export function buildCity(): City {
   const stone = new Color('#4a3e3a');
   const copper = new Color('#3d5a52');
   parts.push(...tower(-62, BANK_Z - 30, 1.0, stone, copper));
-  parts.push(...tower(-128, BANK_Z - 75, 1.3, stone, new Color('#2a2a30')));
+  parts.push(...tower(-128, BANK_Z - 110, 1.15, stone, new Color('#2a2a30')));
   parts.push(...tower(18, BANK_Z - 95, 0.9, stone, copper));
 
   // Quay wall along the far bank

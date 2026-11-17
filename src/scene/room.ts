@@ -20,9 +20,9 @@ export const ROOM = {
   deskFront: 0.55,
   shelfLow: 1.3,
   shelfHigh: 1.68,
-  shelfRightX: [1.22, 1.92] as const,
+  shelfRightX: [1.06, 1.92] as const,
   shelfDepth: 0.31,
-  window: { x0: -1.85, x1: -0.6, y0: 0.95, y1: 2.35 },
+  window: { x0: -1.85, x1: -0.45, y0: 0.86, y1: 2.45 },
 } as const;
 
 export interface Room {
@@ -183,12 +183,12 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const shade = new Mesh(new CylinderGeometry(0.03, 0.09, 0.12, 32, 1, true), lampMat);
   shade.position.set(lx - 0.04, ROOM.deskTop + 0.4, lz + 0.02);
   shade.rotation.z = 0.55;
-  const bulb = new Mesh(new SphereGeometry(0.026, 16, 12), new MeshBasicMaterial({ color: new Color(palette.lamp).multiplyScalar(8), toneMapped: false }));
+  const bulb = new Mesh(new SphereGeometry(0.026, 16, 12), new MeshBasicMaterial({ color: new Color('#e6a8ff').multiplyScalar(7), toneMapped: false }));
   bulb.position.set(lx - 0.075, ROOM.deskTop + 0.365, lz + 0.02);
   for (const m of [base, arm, shade]) m.castShadow = true;
   lamp.add(base, arm, shade, bulb);
   g.add(lamp);
-  const lampLight = new PointLight(palette.lamp, 1.1, 4, 2);
+  const lampLight = new PointLight('#c070ff', 1.3, 4, 2);
   lampLight.position.set(bulb.position.x - 0.03, bulb.position.y - 0.05, bulb.position.z);
   lampLight.castShadow = true;
   lampLight.shadow.mapSize.set(512, 512);
@@ -236,7 +236,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       const up = s.sunDir.y > -0.03;
       sun.position.copy(sunTarget).addScaledVector(s.sunDir, 9);
       sun.color.copy(s.sunColor);
-      sun.intensity = up ? s.sunIntensity * (1 - s.cloud * 0.75) * 1.1 : 0;
+      sun.intensity = up ? s.sunIntensity * (1 - s.cloud * 0.75) * 1.7 : 0;
       sun.castShadow = up;
       hemi.color.copy(s.zenith).lerp(s.horizon, 0.5);
       hemi.intensity = 0.32 + s.ambient * 0.55;

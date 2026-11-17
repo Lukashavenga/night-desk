@@ -10,7 +10,7 @@ const port = 5199;
 const W = { width: 1600, height: 900 };
 const fixed = 'still&weather=partly';
 const shots = [
-  { name: 'hero-sundown', query: `?${fixed}&time=16:25`, viewport: W },
+  { name: 'hero-sundown', query: `?${fixed}&time=16:08`, viewport: W },
   { name: 'hero-bluehour', query: `?${fixed}&time=17:05`, viewport: W },
   { name: 'hero-night', query: `?${fixed}&time=21:30`, viewport: W },
   { name: 'hero-day', query: `?${fixed}&time=12:30`, viewport: W },

@@ -391,13 +391,13 @@ export function buildDecor(opts: { particles: number }): Decor {
   // Fairy lights across the top of the wall and the window.
   const z = ROOM.wallZ + 0.04;
   const lights = fairyLights([
-    new Vector3(-1.92, 2.2, z + 0.05), new Vector3(-1.45, 2.02, z + 0.05), new Vector3(-0.95, 2.14, z + 0.05), new Vector3(-0.42, 1.97, z),
-    new Vector3(0.1, 2.12, z), new Vector3(0.62, 1.95, z), new Vector3(1.05, 2.1, z), new Vector3(1.5, 1.98, z), new Vector3(1.92, 2.16, z),
+    new Vector3(-1.92, 2.08, z + 0.05), new Vector3(-1.45, 1.9, z + 0.05), new Vector3(-0.95, 2.0, z + 0.05), new Vector3(-0.42, 1.86, z),
+    new Vector3(0.1, 1.98, z), new Vector3(0.62, 1.88, z), new Vector3(1.05, 1.99, z), new Vector3(1.5, 1.87, z), new Vector3(1.92, 2.03, z),
   ]);
   group.add(lights.group);
 
   const neon = neonSign();
-  neon.group.position.set(0.48, 1.6, ROOM.wallZ + 0.03);
+  neon.group.position.set(0.52, 1.62, ROOM.wallZ + 0.03);
   neon.group.rotation.y = 0;
   group.add(neon.group);
 
@@ -409,7 +409,8 @@ export function buildDecor(opts: { particles: number }): Decor {
   group.add(frame);
 
   const p = plant();
-  p.position.set(-1.3, deskY, 0.36);
+  // On the window sill, silhouetted against the sky.
+  p.position.set(-1.62, ROOM.window.y0 - 0.0, ROOM.wallZ + 0.06);
   group.add(p);
 
   const motes = dust(260 * opts.particles);

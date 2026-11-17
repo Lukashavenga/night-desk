@@ -144,6 +144,10 @@ async function main(): Promise<void> {
     updateSkyState(sky, date);
     room.applySky(sky);
     hero.update(t);
+    // God rays only while the sun is up and roughly ahead of the camera.
+    const sunAhead = Math.max(0, -sky.sunDir.z) * Math.max(0, Math.min(1, (sky.sunAltDeg + 1.5) / 4));
+    post.setSun(hero.camera.position, sky.sunDir, sky.sunColor, sunAhead * (1 - sky.cloud * 0.85));
+    post.setFocus(hero.camera.position.distanceTo(hero.baseTarget));
     monitors.update(t, dt);
     outside.update(t, sky, renderer, hero.camera);
     decor.update(t, dt, sky);
