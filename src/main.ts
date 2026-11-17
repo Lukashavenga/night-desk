@@ -1,13 +1,28 @@
 import '@fontsource/vt323/400.css';
 import './style.css';
-import { Color, FogExp2, NoToneMapping, PCFShadowMap, Timer, SRGBColorSpace, Scene, WebGLRenderer } from 'three';
+import {
+  Color, CubeCamera, HalfFloatType, NoToneMapping, PCFShadowMap, PMREMGenerator, SRGBColorSpace, Scene, Timer,
+  WebGLCubeRenderTarget, WebGLRenderer, type WebGLRenderTarget,
+} from 'three';
 import { createAdapter } from './data';
+import { WeatherService } from './data/weather';
 import { HeroCamera } from './render/heroCamera';
 import { createPost } from './render/post';
 import { detectQuality } from './render/quality';
 import { Monitors } from './scene/monitors';
 import { buildRoom } from './scene/room';
 import { SCREEN_FONT } from './screens/ScreenCanvas';
+import { SceneTime } from './time/sceneTime';
+import { createSkyState, updateSkyState } from './time/skyState';
+import { buildOutside } from './world/outside';
+import { Pointer } from './interact/pointer';
+import { D20 } from './props/d20';
+import { buildDecor } from './props/decor';
+import { FloatText } from './props/floatText';
+import { LedClock } from './props/ledClock';
+import { Viking } from './props/viking';
+import { WeatherCube } from './props/weatherCube';
+import { ROOM } from './scene/room';
 
 declare global {
   interface Window {
@@ -24,19 +39,23 @@ async function main(): Promise<void> {
   renderer.setPixelRatio(quality.pixelRatio);
   renderer.setSize(container.clientWidth, container.clientHeight);
   renderer.outputColorSpace = SRGBColorSpace;
-  // Tone mapping happens in the post chain (ACES); the renderer stays linear.
-  renderer.toneMapping = NoToneMapping;
+  renderer.toneMapping = NoToneMapping; // ACES happens in the post chain
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   container.appendChild(renderer.domElement);
 
   const scene = new Scene();
-  scene.background = new Color('#140f22');
-  scene.fog = new FogExp2('#1c1430', 0.06);
+  scene.background = new Color('#05040a');
 
-  const room = buildRoom({ shadowMapSize: quality.shadowMapSize });
+  const time = new SceneTime(params);
+  const sky = createSkyState();
+  const weather = new WeatherService(params);
+  weather.onChange((w) => (sky.cloud = w.cloud));
+  updateSkyState(sky, time.now());
+
+  const room = buildRoom({ shadowMapSize: quality.shadowMapSize, anisotropy: quality.anisotropy });
   scene.add(room.group);
-  if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __room: room });
+  const outside = buildOutside(scene, { reflectionSize: quality.reflection, reflectEvery: quality.reflectEvery });
 
   const hero = new HeroCamera(container.clientWidth / container.clientHeight);
   const post = createPost(renderer, scene, hero.camera, quality);
@@ -50,39 +69,96 @@ async function main(): Promise<void> {
   monitors.setProjects(await adapter.getProjects());
   adapter.subscribe((projects) => monitors.setProjects(projects));
 
+  // Desk props: decor, clock, weather gadget, d20, viking bobblehead.
+  const decor = buildDecor({ particles: quality.particles });
+  scene.add(decor.group);
+  const fx = new FloatText(scene);
+  const clock = new LedClock();
+  clock.group.position.set(0.88, ROOM.deskTop, 0.33);
+  clock.group.rotation.y = -0.32;
+  scene.add(clock.group);
+  const weatherCube = new WeatherCube();
+  weatherCube.group.position.set(-0.58, ROOM.deskTop, 0.33);
+  weatherCube.group.rotation.y = 0.18;
+  weatherCube.group.scale.setScalar(1.15);
+  scene.add(weatherCube.group);
+  weather.onChange((w) => weatherCube.setWeather(w));
+  let elapsed = 0;
+  const d20 = new D20(fx, (n) => n === 20 && decor.celebrate(elapsed), 0.032);
+  d20.group.position.set(0.42, ROOM.deskTop + 0.002, 0.44);
+  scene.add(d20.group);
+  const viking = new Viking(fx, 1.3);
+  viking.group.position.set(-0.86, ROOM.deskTop, 0.34);
+  viking.group.rotation.y = 0.25;
+  scene.add(viking.group);
+
+  const pointer = new Pointer(renderer.domElement, hero.camera);
+  pointer.add({ objects: [d20.mesh], onClick: () => d20.click(elapsed), onHover: (h) => d20.setHover(h) });
+  pointer.add({ objects: [viking.group], onClick: (hit) => viking.click(elapsed, viking.group.worldToLocal(hit.point.clone())) });
+
+  // Image-based lighting captured from the room itself (screens, window, lamp), refreshed periodically.
+  const pmrem = new PMREMGenerator(renderer);
+  const cubeRT = new WebGLCubeRenderTarget(128, { type: HalfFloatType });
+  const cubeCam = new CubeCamera(0.05, 1200, cubeRT);
+  cubeCam.position.set(0, 1.15, 0.7);
+  scene.add(cubeCam);
+  let envRT: WebGLRenderTarget | undefined;
+  const refreshEnv = () => {
+    cubeCam.update(renderer, scene);
+    envRT?.dispose();
+    envRT = pmrem.fromCubemap(cubeRT.texture);
+    scene.environment = envRT.texture;
+  };
+  scene.environmentIntensity = 0.85;
+
+  if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __room: room, __sky: sky, __time: time, __weather: weather, __hero: hero, __d20: d20, __viking: viking });
+
   const camId = params.get('cam');
-  if (camId) {
-    const screen = monitors.getScreen(camId);
+  const frameCam = () => {
+    const screen = camId ? monitors.getScreen(camId) : undefined;
     if (screen) hero.frameScreen(screen);
-  }
+  };
+  frameCam();
   if (params.has('still')) hero.drift = 0;
 
-  const onResize = () => {
+  addEventListener('resize', () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
     renderer.setSize(w, h);
-    post.composer.setSize(w, h);
+    post.setSize(w, h);
     hero.fitAspect(w / h);
-    if (camId) {
-      const screen = monitors.getScreen(camId);
-      if (screen) hero.frameScreen(screen);
-    }
-  };
-  addEventListener('resize', onResize);
+    frameCam();
+  });
 
   const stats = params.has('stats') ? createStats() : undefined;
   const timer = new Timer();
   timer.connect(document);
   let frames = 0;
+  let lastEnv = -Infinity;
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     const dt = timer.getDelta();
     const t = timer.getElapsed();
+    elapsed = t;
+    const date = time.now();
+    updateSkyState(sky, date);
+    room.applySky(sky);
     hero.update(t);
-    monitors.update(t);
+    monitors.update(t, dt);
+    outside.update(t, sky, renderer, hero.camera);
+    decor.update(t, dt, sky);
+    clock.update(date);
+    weatherCube.update(t);
+    d20.update(t);
+    viking.update(dt, t);
+    fx.update(t);
+    if (frames === 3 || t - lastEnv > 30) {
+      refreshEnv();
+      lastEnv = t;
+    }
     post.composer.render(dt);
     stats?.(dt);
-    if (++frames === 10) window.__sceneReady = true;
+    if (++frames === 12) window.__sceneReady = true;
   });
 }
 

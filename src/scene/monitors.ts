@@ -1,48 +1,57 @@
 import { Color, Group, type Mesh } from 'three';
-import type { Project } from '../data';
+import type { Project, ScreenState } from '../data';
 import { screenStateOf } from '../data';
 import { createCrtMaterial } from '../screens/crtMaterial';
 import { ScreenCanvas, phosphorColor } from '../screens/ScreenCanvas';
-import { buildCrt, plateTexture } from './crt';
+import { buildCrt, plateTexture, type CrtBuild } from './crt';
 import { placeProjects, type Slot } from './layout';
 
 interface Monitor {
   project: Project;
+  state?: ScreenState;
   slot: Slot;
-  root: Group;
-  screen: Mesh;
-  sticky: Mesh;
-  plate: ReturnType<typeof buildCrt>['plate'];
+  build: CrtBuild;
   plateName?: string;
   canvas: ScreenCanvas;
   material: ReturnType<typeof createCrtMaterial>;
+  /** Scene time at which the tube was (re)powered, for the power-on animation. */
+  poweredAt: number;
+  hddUntil: number;
 }
 
 /** Per-state look on top of the canvas content. */
 const STATE_LOOK = {
-  active: { brightness: 1.0, emissive: 2.2, pulse: 0 },
-  you: { brightness: 1.0, emissive: 3.4, pulse: 1 },
-  waiting: { brightness: 0.95, emissive: 2.6, pulse: 0 },
-  idle: { brightness: 0.38, emissive: 2.0, pulse: 0 },
+  active: { brightness: 1.0, emissive: 2.0, pulse: 0 },
+  you: { brightness: 1.0, emissive: 3.0, pulse: 1 },
+  waiting: { brightness: 0.95, emissive: 2.3, pulse: 0 },
+  idle: { brightness: 0.5, emissive: 1.8, pulse: 0 },
   archived: { brightness: 0, emissive: 0, pulse: 0 },
 } as const;
+
+/** How busy the HDD LED is per state (chance per second of a blink burst). */
+const HDD_RATE: Record<ScreenState, number> = { active: 1.6, you: 0.4, waiting: 0.3, idle: 0.05, archived: 0 };
 
 export class Monitors {
   readonly group = new Group();
   private monitors = new Map<string, Monitor>();
   private layoutKey = '';
+  private now = 0;
 
   constructor(private readonly opts: { screenRes: number }) {
     this.group.name = 'monitors';
   }
 
-  /** Screen meshes for raycasting (click-to-zoom, milestone 5). */
+  /** Screen meshes for raycasting. */
   get screens(): Mesh[] {
-    return [...this.monitors.values()].map((m) => m.screen);
+    return [...this.monitors.values()].map((m) => m.build.screen);
   }
 
   getScreen(id: string): Mesh | undefined {
-    return this.monitors.get(id)?.screen;
+    return this.monitors.get(id)?.build.screen;
+  }
+
+  getProject(id: string): Project | undefined {
+    return this.monitors.get(id)?.project;
   }
 
   setProjects(projects: Project[]): void {
@@ -55,10 +64,17 @@ export class Monitors {
     for (const { project } of placements) this.applyProject(this.monitors.get(project.id)!, project);
   }
 
-  update(t: number): void {
+  update(t: number, dt: number): void {
+    this.now = t;
     for (const m of this.monitors.values()) {
       m.canvas.update(t);
-      m.material.uniforms.uTime.value = t;
+      const u = m.material.uniforms;
+      u.uTime.value = t;
+      u.uPowerT.value = t - m.poweredAt;
+      const state = m.state ?? 'active';
+      if (t > m.hddUntil && Math.random() < HDD_RATE[state] * dt) m.hddUntil = t + 0.08 + Math.random() * 0.35;
+      const busy = t < m.hddUntil && Math.sin(t * 60) > -0.2;
+      m.build.hddLed.material.color.setRGB(1, 0.55, 0.1).multiplyScalar(busy ? 3 : 0.05);
     }
   }
 
@@ -66,9 +82,9 @@ export class Monitors {
     for (const m of this.monitors.values()) {
       m.canvas.dispose();
       m.material.dispose();
-      m.plate.material.map?.dispose();
-      m.plate.material.dispose();
-      this.group.remove(m.root);
+      m.build.plate.material.map?.dispose();
+      m.build.plate.material.dispose();
+      this.group.remove(m.build.group);
     }
     this.monitors.clear();
 
@@ -76,20 +92,22 @@ export class Monitors {
       const build = buildCrt(project.id, slot.screenW, slot.variant);
       const res = slot.kind === 'hero' ? this.opts.screenRes : Math.round(this.opts.screenRes / 2);
       const canvas = new ScreenCanvas(res);
-      const material = createCrtMaterial(canvas.texture, (i * 0.137) % 1);
+      const material = createCrtMaterial(canvas.texture, (i * 0.137) % 1, canvas.size);
       build.screen.material = material;
-
       build.group.position.set(slot.x, slot.y, slot.z);
       build.group.rotation.y = slot.rotY;
       this.group.add(build.group);
-      this.monitors.set(project.id, { project, slot, root: build.group, screen: build.screen, sticky: build.sticky, plate: build.plate, canvas, material });
+      // Stagger the power-on so the wall flickers to life one tube at a time.
+      this.monitors.set(project.id, { project, slot, build, canvas, material, poweredAt: this.now + 0.25 + i * 0.18, hddUntil: 0 });
     });
   }
 
   private applyProject(m: Monitor, p: Project): void {
-    m.project = p;
-    m.canvas.setProject(p);
     const state = screenStateOf(p);
+    const changed = m.state !== undefined && m.state !== state;
+    m.project = p;
+    m.state = state;
+    m.canvas.setProject(p);
     const look = STATE_LOOK[state];
     const u = m.material.uniforms;
     u.uBrightness.value = look.brightness;
@@ -97,11 +115,13 @@ export class Monitors {
     u.uPulse.value = look.pulse;
     u.uOn.value = state === 'archived' ? 0 : 1;
     u.uTint.value = new Color(state === 'archived' ? '#000000' : phosphorColor(p));
-    m.sticky.visible = state === 'you';
+    if (changed) m.poweredAt = this.now;
+    m.build.sticky.visible = state === 'you';
+    m.build.powerLed.material.color.set(state === 'archived' ? '#000000' : '#40ff70').multiplyScalar(state === 'archived' ? 1 : 2.2);
     if (m.plateName !== p.name) {
-      m.plate.material.map?.dispose();
-      m.plate.material.map = plateTexture(p.name);
-      m.plate.material.needsUpdate = true;
+      m.build.plate.material.map?.dispose();
+      m.build.plate.material.map = plateTexture(p.name);
+      m.build.plate.material.needsUpdate = true;
       m.plateName = p.name;
     }
   }

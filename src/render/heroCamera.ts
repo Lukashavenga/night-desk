@@ -10,7 +10,7 @@ export class HeroCamera {
   drift = 1;
 
   constructor(aspect: number) {
-    this.camera = new PerspectiveCamera(38, aspect, 0.05, 30);
+    this.camera = new PerspectiveCamera(38, aspect, 0.05, 1500);
     this.fitAspect(aspect);
     this.update(0);
   }

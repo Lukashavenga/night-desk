@@ -7,14 +7,19 @@ import { chromium } from 'playwright';
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
 const port = 5199;
 
+const W = { width: 1600, height: 900 };
+const fixed = 'still&weather=partly';
 const shots = [
-  { name: 'hero-sundown', query: '?still', viewport: { width: 1600, height: 900 } },
-  { name: 'monitor-needs-you', query: '?still&cam=guild-hall', viewport: { width: 1600, height: 900 } },
-  { name: 'monitor-active', query: '?still&cam=tidepool', viewport: { width: 1600, height: 900 } },
-  { name: 'monitor-waiting', query: '?still&cam=lantern-press', viewport: { width: 1600, height: 900 } },
-  { name: 'monitor-idle', query: '?still&cam=greenhouse-os', viewport: { width: 1600, height: 900 } },
-  { name: 'hero-overflow', query: '?still&mock=many', viewport: { width: 1600, height: 900 } },
-  { name: 'hero-mobile', query: '?still&quality=low', viewport: { width: 390, height: 844 } },
+  { name: 'hero-sundown', query: `?${fixed}&time=16:25`, viewport: W },
+  { name: 'hero-bluehour', query: `?${fixed}&time=17:05`, viewport: W },
+  { name: 'hero-night', query: `?${fixed}&time=21:30`, viewport: W },
+  { name: 'hero-day', query: `?${fixed}&time=12:30`, viewport: W },
+  { name: 'monitor-needs-you', query: `?${fixed}&time=16:25&cam=guild-hall`, viewport: W },
+  { name: 'monitor-active', query: `?${fixed}&time=16:25&cam=starfall-tactics`, viewport: W },
+  { name: 'monitor-waiting', query: `?${fixed}&time=21:30&cam=lantern-press`, viewport: W },
+  { name: 'monitor-idle', query: `?${fixed}&time=21:30&cam=greenhouse-os`, viewport: W },
+  { name: 'hero-overflow', query: `?${fixed}&time=16:25&mock=many`, viewport: W },
+  { name: 'hero-mobile', query: `?${fixed}&time=16:25&quality=low`, viewport: { width: 390, height: 844 } },
 ].filter((s) => !only || s.name.startsWith(only));
 
 await mkdir('screenshots', { recursive: true });
@@ -32,7 +37,7 @@ try {
     page.on('pageerror', (e) => { failed = true; console.log(`  [${shot.name}] pageerror: ${e.message}`); });
     await page.goto(`http://localhost:${port}/${shot.query}`);
     await page.waitForFunction(() => window.__sceneReady === true, null, { timeout: 60_000 });
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(2500);
     const fps = await page.evaluate(() => new Promise((res) => {
       let n = 0; const t0 = performance.now();
       const tick = () => (++n, performance.now() - t0 < 1000 ? requestAnimationFrame(tick) : res(Math.round(n * 1000 / (performance.now() - t0))));

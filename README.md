@@ -16,7 +16,10 @@ First time running shots: `npx playwright install chromium`.
 - `src/data/` — `ProjectAdapter` interface (`getProjects`, `subscribe`) and the mock adapter. The Project Board adapter (claude db capability) goes next to it and is chosen in `createAdapter`.
 - `src/scene/` — room blockout, CRT builder (each tube face is a mesh named `screen_<projectId>`), slot layout (7 hero slots, overflow shelf, archive shelf).
 - `src/screens/` — per-CRT `CanvasTexture` drawing (active / needs you / waiting / idle / archived) and the CRT shader (barrel curve, scanlines, grille, pulse, HDR glow).
-- `src/render/` — hero camera with slow drift, post chain (bloom → ACES → vignette), quality tiers.
+- `src/render/` — hero camera with slow drift, post chain (AO → bloom → ACES → vignette + grain), quality tiers.
+- `src/time/` — scene clock (real Amsterdam time) and sky state from suncalc (sun/moon position, palette, city lights).
+- `src/world/` — outside the window: sky dome (clouds, stars, moon phase), procedural canal houses, bridge, boats, and a river with planar reflections. The window faces west, so real sunsets happen in it.
+- `src/props/` — clickable D20 and viking bobblehead, LED clock, live weather cube (Open-Meteo), keyboard, mug steam, fairy lights, neon sign, books, plant, dust motes.
 
 ## Dev URL params
 
@@ -27,5 +30,8 @@ First time running shots: `npx playwright install chromium`.
 | `?mock=many` | 10 live + 2 archived projects (overflow + archive shelves) |
 | `?quality=low` | force the mobile tier |
 | `?stats` | fps counter |
+| `?time=17:05` | Amsterdam wall time to start at (or an ISO date) |
+| `?speed=600` | time-lapse multiplier |
+| `?weather=clear\|partly\|cloudy\|rain` | pin the weather instead of fetching it live |
 
 In dev, `window.__mock.set('tidepool', { attention: 'you', nextAction: '…' })` flips a screen live.

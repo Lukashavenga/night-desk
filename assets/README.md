@@ -1,1 +1,1 @@
-Runtime assets: scene.glb (Draco-compressed desk, shelves, CRTs, props with lightmap UVs), KTX2 textures/lightmaps, sky-{sundown,bluehour,night}.jpg. Empty in milestone 1; the scene is built from code placeholders.
+Runtime assets. `textures/` holds images generated with ChatGPT for this project (walnut desk, plaster wall, desk mat, book spines, kitten photo), resized to JPEG. Future: scene.glb (Draco) and KTX2 lightmaps if real models replace the procedural ones.
