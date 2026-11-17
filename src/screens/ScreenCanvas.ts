@@ -4,6 +4,7 @@ import { screenStateOf } from '../data';
 import { palette } from '../scene/palette';
 import { activityLines, timeAgo, wrap } from './text';
 import { PixelVista } from './pixelVista';
+import { THEMES, themeImage, tintedArt, type ScreenTheme } from './themes';
 
 export const SCREEN_FONT = 'VT323';
 const FONT_STACK = `${SCREEN_FONT}, "Cascadia Mono", Consolas, monospace`;
@@ -39,6 +40,7 @@ export class ScreenCanvas {
   private lastDraw = -Infinity;
   private dirty = true;
   private vista?: PixelVista;
+  private theme: ScreenTheme = {};
   private readonly W: number;
   private readonly H: number;
   private readonly phase: number;
@@ -65,7 +67,30 @@ export class ScreenCanvas {
     this.project = p;
     this.state = screenStateOf(p);
     this.vista = new PixelVista(hash(p.id), p.color);
+    this.theme = THEMES[p.id] ?? {};
     this.dirty = true;
+  }
+
+  /** Draws the theme art into a rect (tinted or full colour); false if not loaded yet. */
+  private drawArt(x: number, y: number, w: number, h: number, color: string, alpha = 1): boolean {
+    const url = this.theme.art;
+    if (!url) return false;
+    const img = themeImage(url, () => (this.dirty = true));
+    if (!img) return false;
+    const src = this.theme.artMode === 'tint' ? tintedArt(img, color) : img;
+    // Cover-fit the art into the rect.
+    const sw = src instanceof HTMLImageElement ? src.naturalWidth : src.width;
+    const sh = src instanceof HTMLImageElement ? src.naturalHeight : src.height;
+    const k = Math.max(w / sw, h / sh);
+    const cw = w / k;
+    const ch = h / k;
+    const { ctx } = this;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.imageSmoothingEnabled = this.theme.artMode !== 'tint';
+    ctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, x, y, w, h);
+    ctx.restore();
+    return true;
   }
 
   get screenState(): ScreenState {
@@ -143,12 +168,32 @@ export class ScreenCanvas {
     const vh = H - vy - this.s(82);
     ctx.save();
     ctx.shadowBlur = 0;
-    this.vista!.draw(ctx, pad, vy, W - pad * 2, vh, t);
+    if (!this.drawArt(pad, vy, W - pad * 2, vh, color)) this.vista!.draw(ctx, pad, vy, W - pad * 2, vh, t);
     ctx.strokeStyle = color;
     ctx.lineWidth = this.s(3);
     ctx.strokeRect(pad, vy, W - pad * 2, vh);
     ctx.restore();
     this.title(this.s(96), 56, 1);
+    if (this.theme.live) {
+      // Blinking red LIVE badge in the art's top-right corner.
+      const bx = W - pad - this.s(96);
+      const by = vy + this.s(14);
+      ctx.save();
+      ctx.shadowColor = '#ff2a2a';
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(bx - this.s(6), by, this.s(96), this.s(34));
+      ctx.fillStyle = '#ff3a32';
+      if (Math.floor(t * 1.6) % 2 === 0) {
+        ctx.beginPath();
+        ctx.arc(bx + this.s(12), by + this.s(17), this.s(8), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.font = this.font(30);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('LIVE', bx + this.s(28), by + this.s(28));
+      ctx.restore();
+    }
     ctx.font = this.font(30);
     ctx.textAlign = 'left';
     const next = wrap(ctx, `> ${this.project.nextAction || 'ready'}`, W - pad * 2 - this.s(24), 1)[0];
@@ -164,10 +209,29 @@ export class ScreenCanvas {
     ctx.fillRect(pad, this.s(114), W - pad * 2, Math.max(1, this.s(2)));
     ctx.globalAlpha = 1;
 
+    // Optional bar chart on the right (e.g. a tidepool).
+    let textW = W - pad * 2;
+    if (this.theme.widget === 'bars') {
+      const bw = this.s(18);
+      const n = 6;
+      const cx = W - pad - n * (bw + this.s(8));
+      const base = this.s(300);
+      for (let i = 0; i < n; i++) {
+        const target = 0.3 + 0.7 * ((Math.sin(i * 1.7 + 1) + 1) / 2) * (0.6 + 0.4 * (i / n));
+        const grow = Math.min(1, ((t + this.phase * 30) % 11) / 1.5 - i * 0.08);
+        const h = this.s(120) * target * Math.max(0, grow);
+        ctx.fillRect(cx + i * (bw + this.s(8)), base - h, bw, h);
+      }
+      ctx.globalAlpha = 0.6;
+      ctx.fillRect(cx - this.s(6), base + this.s(4), n * (bw + this.s(8)) + this.s(4), Math.max(1, this.s(2)));
+      ctx.globalAlpha = 1;
+      textW = cx - pad - this.s(20);
+    }
+
     // Lines type out one by one, then hold, then restart.
     ctx.textAlign = 'left';
-    ctx.font = this.font(32);
-    const lines = activityLines(this.project).flatMap((l) => wrap(ctx, `> ${l}`, W - pad * 2, 2));
+    ctx.font = this.font(this.theme.widget === 'bars' ? 26 : 32);
+    const lines = activityLines(this.project).flatMap((l) => wrap(ctx, `> ${l}`, textW, 2));
     const cps = 38;
     const local = (t + this.phase * 30) % (lines.join('').length / cps + 4);
     let budget = Math.floor(local * cps);
@@ -278,28 +342,55 @@ export class ScreenCanvas {
 
   private drawIdle(t: number): void {
     const { ctx, W, H } = this;
-    this.title(this.s(92), 58, 2);
+    const color = phosphorColor(this.project);
     const cx = W / 2;
-    const cy = this.s(262);
     const breath = 0.5 + 0.5 * Math.sin((t * Math.PI * 2) / 5);
-    const r = this.s(50) + this.s(7) * breath;
-    ctx.globalAlpha = 0.4 + 0.6 * breath;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.beginPath();
-    ctx.arc(cx + r * 0.42, cy - r * 0.28, r * 0.86, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalCompositeOperation = 'source-over';
+    if (this.theme.idleArt && this.drawArt(this.s(70), this.s(40), W - this.s(140), H - this.s(150), color, 0.75 + 0.25 * breath)) {
+      // The art carries its own title.
+    } else {
+      this.title(this.s(92), 58, 2);
+      const cy = this.s(262);
+      ctx.globalAlpha = 0.4 + 0.6 * breath;
+      if (this.theme.widget === 'house') {
+        // Outline house with a glowing window.
+        const s = this.s(1);
+        ctx.lineWidth = this.s(8);
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - 70 * s, cy - 6 * s);
+        ctx.lineTo(cx, cy - 66 * s);
+        ctx.lineTo(cx + 70 * s, cy - 6 * s);
+        ctx.moveTo(cx - 52 * s, cy - 20 * s);
+        ctx.lineTo(cx - 52 * s, cy + 52 * s);
+        ctx.lineTo(cx + 52 * s, cy + 52 * s);
+        ctx.lineTo(cx + 52 * s, cy - 20 * s);
+        ctx.moveTo(cx + 30 * s, cy - 40 * s);
+        ctx.lineTo(cx + 30 * s, cy - 64 * s);
+        ctx.lineTo(cx + 44 * s, cy - 64 * s);
+        ctx.lineTo(cx + 44 * s, cy - 28 * s);
+        ctx.stroke();
+        ctx.strokeRect(cx - 14 * s, cy + 12 * s, 28 * s, 40 * s);
+        ctx.fillRect(cx - 36 * s, cy - 6 * s, 18 * s, 16 * s);
+      } else {
+        const r = this.s(50) + this.s(7) * breath;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.beginPath();
+        ctx.arc(cx + r * 0.42, cy - r * 0.28, r * 0.86, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    }
     ctx.globalAlpha = 0.85;
     ctx.textAlign = 'center';
     ctx.font = this.font(46);
     const dots = '.'.repeat(1 + (Math.floor(t * 1.5) % 3));
-    ctx.fillText(`STANDBY${dots}`, cx, H - this.s(96));
+    ctx.fillText(`STANDBY${dots}`, cx, H - this.s(66));
     ctx.globalAlpha = 0.55;
     ctx.font = this.font(26);
-    ctx.fillText(`last stopped ${timeAgo(this.project.lastStopped)}`, cx, H - this.s(52));
+    ctx.fillText(`last stopped ${timeAgo(this.project.lastStopped)}`, cx, H - this.s(30));
     ctx.globalAlpha = 1;
   }
 }

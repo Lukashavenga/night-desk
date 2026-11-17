@@ -24,7 +24,7 @@ const STATE_LOOK = {
   active: { brightness: 1.0, emissive: 2.0, pulse: 0 },
   you: { brightness: 1.0, emissive: 3.0, pulse: 1 },
   waiting: { brightness: 0.95, emissive: 2.3, pulse: 0 },
-  idle: { brightness: 0.5, emissive: 1.8, pulse: 0 },
+  idle: { brightness: 0.68, emissive: 1.8, pulse: 0 },
   archived: { brightness: 0, emissive: 0, pulse: 0 },
 } as const;
 
