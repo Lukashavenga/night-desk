@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { crtDims, type CrtVariant } from './layout';
+import { blob } from '../props/contactShadows';
 import { palette } from './palette';
 
 const caseMats: Record<CrtVariant, MeshPhysicalMaterial> = {
@@ -234,6 +235,10 @@ export function buildCrt(projectId: string, screenW: number, variant: CrtVariant
     }
   }
   g.add(badge, sideVents);
+  // Contact shadow under the case.
+  const contact = blob(caseW * 1.2, depth * 1.15, 0.6);
+  contact.position.set(0, 0.0015, -depth / 2);
+  g.add(contact);
 
   for (const m of [shell, housing, knob1, knob2]) {
     m.castShadow = true;

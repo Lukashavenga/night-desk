@@ -56,7 +56,7 @@ export class WeatherService {
   constructor(params: URLSearchParams) {
     const preset = params.get('weather');
     if (preset && PRESETS[preset]) {
-      this.current = { ...FALLBACK, ...PRESETS[preset] };
+      this.current = { ...FALLBACK, ...PRESETS[preset], live: true };
       return;
     }
     void this.refresh();

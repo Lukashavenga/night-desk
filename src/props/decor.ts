@@ -88,7 +88,21 @@ function mugWithSteam(particles: number): { group: Group; update(t: number, dt: 
   band.position.y = 0.05;
   g.add(mug, handle, coffee, band);
 
-  const tex = softDot();
+  // Wispy steam: a few offset soft blobs per sprite instead of one round dot.
+  const wc = document.createElement('canvas');
+  wc.width = wc.height = 64;
+  const wctx = wc.getContext('2d')!;
+  for (let i = 0; i < 7; i++) {
+    const x = 20 + Math.random() * 24;
+    const y = 12 + i * 6 + Math.random() * 4;
+    const r = 6 + Math.random() * 8;
+    const gr = wctx.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.35)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    wctx.fillStyle = gr;
+    wctx.fillRect(0, 0, 64, 64);
+  }
+  const tex = new CanvasTexture(wc);
   const n = Math.max(6, Math.round(22 * particles));
   const puffs: { s: Sprite; age: number; life: number; seed: number }[] = [];
   for (let i = 0; i < n; i++) {
@@ -108,7 +122,8 @@ function mugWithSteam(particles: number): { group: Group; update(t: number, dt: 
         p.s.position.set(sway, y, Math.cos(t * 0.9 + p.seed) * 0.006 * k);
         const size = 0.02 + k * 0.07;
         p.s.scale.set(size, size * 1.3, 1);
-        (p.s.material as SpriteMaterial).opacity = Math.sin(k * Math.PI) * 0.14;
+        (p.s.material as SpriteMaterial).opacity = Math.sin(k * Math.PI) * 0.1;
+        (p.s.material as SpriteMaterial).rotation = p.seed + k * 1.5;
       }
     },
   };
@@ -390,6 +405,7 @@ export function buildDecor(opts: { particles: number }): Decor {
 
   const mug = mugWithSteam(opts.particles);
   mug.group.position.set(-0.32, deskY, 0.36);
+  mug.group.name = 'mug';
   mug.group.rotation.y = 0.6;
   group.add(mug.group);
 
@@ -410,6 +426,7 @@ export function buildDecor(opts: { particles: number }): Decor {
 
   const frame = photoFrame();
   frame.position.set(-1.0, deskY, 0.1);
+  frame.name = 'photo_frame';
   frame.rotation.y = 0.35;
   group.add(frame);
 

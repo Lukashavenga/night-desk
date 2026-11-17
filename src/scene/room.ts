@@ -1,13 +1,15 @@
 import {
-  AdditiveBlending, BoxGeometry, Color, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
-  MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, PointLight, RepeatWrapping, SRGBColorSpace,
-  SphereGeometry, SpotLight, TextureLoader, Vector3, type Texture,
+  AdditiveBlending, BackSide, BoxGeometry, Color, LatheGeometry, Vector2, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
+  MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, PointLight,
+  SphereGeometry, SpotLight, Vector3,
 } from 'three';
 import deskmatUrl from '../../assets/textures/deskmat.jpg';
 import wallUrl from '../../assets/textures/wall.jpg';
 import woodUrl from '../../assets/textures/wood.jpg';
 import type { SkyState } from '../time/skyState';
 import { palette } from './palette';
+import { applyPbr, gradientTexture } from '../render/texTools';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 /** Key heights/positions shared with the layout (metres, y up, window looks down -z = west). */
 export const ROOM = {
@@ -32,15 +34,6 @@ export interface Room {
   lampGroup: Group;
   toggleLamp(): boolean;
   applySky(s: SkyState): void;
-}
-
-const loader = new TextureLoader();
-function tex(url: string, anisotropy = 8): Texture {
-  const t = loader.load(url);
-  t.colorSpace = SRGBColorSpace;
-  t.wrapS = t.wrapT = RepeatWrapping;
-  t.anisotropy = anisotropy;
-  return t;
 }
 
 /** Box whose UVs are in world units / tile so textures keep a constant scale. */
@@ -70,13 +63,18 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const g = new Group();
   g.name = 'room';
 
-  const wood = tex(woodUrl, opts.anisotropy);
-  const wall = tex(wallUrl, opts.anisotropy);
-  const wallMat = new MeshStandardMaterial({ map: wall, color: '#f0dde6', roughness: 0.93 });
-  const floorMat = new MeshStandardMaterial({ map: wood, color: '#8a7a74', roughness: 0.62 });
-  const deskMat = new MeshStandardMaterial({ map: wood, color: '#ffffff', roughness: 0.42, envMapIntensity: 0.9 });
-  const shelfMat = new MeshStandardMaterial({ map: wood, color: '#d8c0a8', roughness: 0.5 });
-  const frameMat = new MeshStandardMaterial({ color: palette.windowFrame, roughness: 0.55 });
+  // Single photos → albedo + derived normal/roughness (old-school PBR).
+  const an = opts.anisotropy;
+  const wallMat = new MeshStandardMaterial({ color: '#f0dde6' });
+  applyPbr(wallMat, wallUrl, { normalStrength: 4, roughness: [0.78, 0.98], anisotropy: an });
+  const floorMat = new MeshStandardMaterial({ color: '#8a7a74' });
+  applyPbr(floorMat, woodUrl, { normalStrength: 2.5, roughness: [0.4, 0.8], anisotropy: an });
+  // Varnished wood: grain in the base layer, a glossy clearcoat on top.
+  const deskMat = new MeshPhysicalMaterial({ color: '#ffffff', clearcoat: 0.45, clearcoatRoughness: 0.22, envMapIntensity: 1.0 });
+  applyPbr(deskMat, woodUrl, { normalStrength: 3, roughness: [0.35, 0.72], anisotropy: an });
+  const shelfMat = new MeshPhysicalMaterial({ color: '#d8c0a8', clearcoat: 0.3, clearcoatRoughness: 0.3 });
+  applyPbr(shelfMat, woodUrl, { normalStrength: 3, roughness: [0.4, 0.75], anisotropy: an });
+  const frameMat = new MeshPhysicalMaterial({ color: palette.windowFrame, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.35 });
 
   const { wallZ, leftX, rightX, height, window: win } = ROOM;
   const t = 0.12;
@@ -115,13 +113,25 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const fz = wallZ - 0.05;
   const frame = new Group();
   frame.name = 'window_frame';
-  frame.add(box(ww, fw, 0.09, frameMat, wx, win.y0 + fw / 2, fz));
-  frame.add(box(ww, fw, 0.09, frameMat, wx, win.y1 - fw / 2, fz));
-  frame.add(box(fw, wh, 0.09, frameMat, win.x0 + fw / 2, wy, fz));
-  frame.add(box(fw, wh, 0.09, frameMat, win.x1 - fw / 2, wy, fz));
-  for (const k of [1 / 3, 2 / 3]) frame.add(box(0.03, wh, 0.05, frameMat, win.x0 + ww * k, wy, fz));
-  frame.add(box(ww, 0.03, 0.05, frameMat, wx, win.y0 + wh * 0.66, fz));
-  frame.add(box(ww + 0.16, 0.04, 0.2, shelfMat, wx, win.y0 - 0.02, wallZ + 0.05, 0.8));
+  const rbox = (w: number, h: number, d: number, mat: MeshStandardMaterial, x: number, y: number, z: number, r = 0.008) => {
+    const m = new Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.1, h / 2.1, d / 2.1)), mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    return m;
+  };
+  frame.add(rbox(ww, fw, 0.09, frameMat, wx, win.y0 + fw / 2, fz));
+  frame.add(rbox(ww, fw, 0.09, frameMat, wx, win.y1 - fw / 2, fz));
+  frame.add(rbox(fw, wh, 0.09, frameMat, win.x0 + fw / 2, wy, fz));
+  frame.add(rbox(fw, wh, 0.09, frameMat, win.x1 - fw / 2, wy, fz));
+  for (const k of [1 / 3, 2 / 3]) frame.add(rbox(0.032, wh, 0.05, frameMat, win.x0 + ww * k, wy, fz, 0.01));
+  frame.add(rbox(ww, 0.032, 0.05, frameMat, wx, win.y0 + wh * 0.66, fz, 0.01));
+  frame.add(box(ww + 0.16, 0.03, 0.18, shelfMat, wx, win.y0 - 0.015, wallZ + 0.04, 0.8));
+  const sillNose = new Mesh(new CylinderGeometry(0.02, 0.02, ww + 0.16, 24), shelfMat);
+  sillNose.rotation.z = Math.PI / 2;
+  sillNose.position.set(wx, win.y0 - 0.02, wallZ + 0.13);
+  sillNose.castShadow = true;
+  frame.add(sillNose);
   g.add(frame);
   const pane = new Mesh(
     new PlaneGeometry(ww, wh),
@@ -137,7 +147,13 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const dz = (ROOM.deskFront + wallZ) / 2;
   const desk = new Group();
   desk.name = 'desk';
-  desk.add(box(dx1 - dx0, 0.05, dDepth, deskMat, (dx0 + dx1) / 2, ROOM.deskTop - 0.025, dz, 1.1, 'desk_top'));
+  desk.add(box(dx1 - dx0, 0.05, dDepth - 0.025, deskMat, (dx0 + dx1) / 2, ROOM.deskTop - 0.025, dz - 0.0125, 1.1, 'desk_top'));
+  const nose = new Mesh(new CylinderGeometry(0.025, 0.025, dx1 - dx0, 32), deskMat);
+  nose.rotation.z = Math.PI / 2;
+  nose.position.set((dx0 + dx1) / 2, ROOM.deskTop - 0.025, ROOM.deskFront - 0.025);
+  nose.castShadow = true;
+  nose.receiveShadow = true;
+  desk.add(nose);
   const ped = ROOM.deskTop - 0.05;
   desk.add(box(0.46, ped, dDepth - 0.06, deskMat, dx0 + 0.25, ped / 2, dz - 0.02, 1.1));
   desk.add(box(0.46, ped, dDepth - 0.06, deskMat, dx1 - 0.25, ped / 2, dz - 0.02, 1.1));
@@ -152,7 +168,10 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   g.add(desk);
 
   // Desk mat under the keyboard (ChatGPT-generated texture).
-  const mat = new Mesh(new PlaneGeometry(0.98, 0.42), new MeshStandardMaterial({ map: tex(deskmatUrl, opts.anisotropy), roughness: 0.95 }));
+  const feltMat = new MeshStandardMaterial({ roughness: 0.95 });
+  applyPbr(feltMat, deskmatUrl, { normalStrength: 5, roughness: [0.85, 1], anisotropy: an });
+  feltMat.map!.wrapS = feltMat.map!.wrapT = 1001; // ClampToEdge: the mat has a border
+  const mat = new Mesh(new PlaneGeometry(0.98, 0.42), feltMat);
   mat.rotation.x = -Math.PI / 2;
   mat.position.set(0.05, ROOM.deskTop + 0.002, 0.3);
   mat.receiveShadow = true;
@@ -166,35 +185,94 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const sz = wallZ + sd / 2;
   const [rx0, rx1] = ROOM.shelfRightX;
   for (const y of [ROOM.shelfLow, ROOM.shelfHigh, 2.06]) {
-    shelves.add(box(rx1 - rx0, 0.03, sd, shelfMat, (rx0 + rx1) / 2, y - 0.015, sz, 0.8));
+    shelves.add(box(rx1 - rx0, 0.03, sd - 0.015, shelfMat, (rx0 + rx1) / 2, y - 0.015, sz - 0.0075, 0.8));
+    const sn = new Mesh(new CylinderGeometry(0.015, 0.015, rx1 - rx0, 20), shelfMat);
+    sn.rotation.z = Math.PI / 2;
+    sn.position.set((rx0 + rx1) / 2, y - 0.015, wallZ + sd - 0.015);
+    sn.castShadow = true;
+    shelves.add(sn);
   }
   shelves.add(box(0.025, 2.06 - ROOM.shelfLow + 0.03, sd, shelfMat, rx0, (ROOM.shelfLow + 2.06) / 2 - 0.015, sz, 0.8));
   g.add(shelves);
 
   // Desk lamp (warm practical light) by the window.
-  const lampMat = new MeshStandardMaterial({ color: '#2a2622', roughness: 0.35, metalness: 0.7 });
+  // Jointed desk lamp: weighted base, two arms with knuckles, bell shade with a pale inside.
+  const lampMat = new MeshPhysicalMaterial({ color: '#25211e', roughness: 0.3, metalness: 0.75, clearcoat: 0.6, clearcoatRoughness: 0.2 });
+  const brassLamp = new MeshPhysicalMaterial({ color: '#c8964a', roughness: 0.28, metalness: 1 });
   const lamp = new Group();
   lamp.name = 'lamp';
   const lx = -1.2;
   const lz = -0.12;
-  const base = new Mesh(new CylinderGeometry(0.07, 0.08, 0.02, 32), lampMat);
-  base.position.set(lx, ROOM.deskTop + 0.01, lz);
-  const arm = new Mesh(new CylinderGeometry(0.008, 0.008, 0.4, 12), lampMat);
-  arm.position.set(lx + 0.02, ROOM.deskTop + 0.21, lz);
-  arm.rotation.z = -0.12;
-  const shade = new Mesh(new CylinderGeometry(0.03, 0.09, 0.12, 32, 1, true), lampMat);
-  shade.position.set(lx - 0.04, ROOM.deskTop + 0.4, lz + 0.02);
-  shade.rotation.z = 0.55;
-  const bulb = new Mesh(new SphereGeometry(0.026, 16, 12), new MeshBasicMaterial({ color: new Color('#e6a8ff').multiplyScalar(7), toneMapped: false }));
-  bulb.position.set(lx - 0.075, ROOM.deskTop + 0.365, lz + 0.02);
-  for (const m of [base, arm, shade]) m.castShadow = true;
-  lamp.add(base, arm, shade, bulb);
+  const dy = ROOM.deskTop;
+  const base = new Mesh(
+    new LatheGeometry([[0, 0], [0.078, 0], [0.08, 0.006], [0.07, 0.018], [0.03, 0.03], [0.014, 0.034], [0, 0.034]].map(([x, y]) => new Vector2(x, y)), 48),
+    lampMat,
+  );
+  base.position.set(lx, dy, lz);
+  const rod = (a: Vector3, b: Vector3, r: number) => {
+    const m = new Mesh(new CylinderGeometry(r, r, a.distanceTo(b), 16), lampMat);
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    m.castShadow = true;
+    return m;
+  };
+  const p0 = new Vector3(lx, dy + 0.034, lz);
+  const p1 = new Vector3(lx + 0.06, dy + 0.29, lz - 0.03);
+  const p2 = new Vector3(lx - 0.06, dy + 0.43, lz + 0.03);
+  const knuckle = (p: Vector3) => {
+    const k = new Mesh(new SphereGeometry(0.014, 20, 14), brassLamp);
+    k.position.copy(p);
+    return k;
+  };
+  const shadeDir = new Vector3(-0.35, -1, 0.3).normalize();
+  const shadeProfile = [[0.014, 0.0], [0.03, -0.018], [0.06, -0.07], [0.082, -0.1], [0.086, -0.108]].map(([x, y]) => new Vector2(x, y));
+  const enamel = new MeshPhysicalMaterial({ color: '#160c1e', roughness: 0.5, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.15, envMapIntensity: 0.5 });
+  const shadeOut = new Mesh(new LatheGeometry(shadeProfile, 48), enamel);
+  const shadeIn = new Mesh(
+    new LatheGeometry(shadeProfile.map((v) => new Vector2(v.x - 0.002, v.y)), 48),
+    new MeshStandardMaterial({ color: '#b8a8c8', emissive: '#a050e0', emissiveIntensity: 0.35, roughness: 0.6, side: BackSide }),
+  );
+  const shade = new Group();
+  shade.add(shadeOut, shadeIn);
+  shade.position.copy(p2);
+  shade.quaternion.setFromUnitVectors(new Vector3(0, -1, 0), shadeDir);
+  shadeOut.castShadow = true;
+  const bulb = new Mesh(new SphereGeometry(0.022, 20, 14), new MeshBasicMaterial({ color: new Color('#e6a8ff').multiplyScalar(7), toneMapped: false }));
+  bulb.position.copy(p2).addScaledVector(shadeDir, 0.06);
+  base.castShadow = true;
+  lamp.add(base, rod(p0, p1, 0.0065), rod(p1, p2, 0.0055), knuckle(p0), knuckle(p1), knuckle(p2), shade, bulb);
   g.add(lamp);
+
+  // Old-school AO decals: soft dark gradients where surfaces meet.
+  const aoMat = new MeshBasicMaterial({ map: gradientTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const aoStrip = (w: number, h: number, setup: (m: Mesh) => void, opacity = 0.6) => {
+    const m = new Mesh(new PlaneGeometry(w, h), aoMat.clone());
+    (m.material as MeshBasicMaterial).opacity = opacity;
+    setup(m);
+    m.renderOrder = 1;
+    g.add(m);
+  };
+  const deskW = dx1 - dx0;
+  // Wall just above the desk, and the desk just in front of the wall.
+  aoStrip(deskW, 0.11, (m) => m.position.set((dx0 + dx1) / 2, ROOM.deskTop + 0.055, wallZ + 0.002), 0.55);
+  aoStrip(deskW, 0.14, (m) => {
+    m.geometry.rotateX(-Math.PI / 2);
+    m.geometry.rotateY(Math.PI);
+    m.position.set((dx0 + dx1) / 2, ROOM.deskTop + 0.0015, wallZ + 0.07);
+  }, 0.5);
+  // Under each shelf board.
+  for (const y of [ROOM.shelfLow, ROOM.shelfHigh, 2.06]) {
+    aoStrip(rx1 - rx0, 0.12, (m) => {
+      m.geometry.rotateZ(Math.PI);
+      m.position.set((rx0 + rx1) / 2, y - 0.03 - 0.06, wallZ + 0.002);
+    }, 0.45);
+  }
   const lampLight = new PointLight('#c070ff', 1.3, 4, 2);
-  lampLight.position.set(bulb.position.x - 0.03, bulb.position.y - 0.05, bulb.position.z);
+  lampLight.position.copy(bulb.position).addScaledVector(shadeDir, 0.03);
   lampLight.castShadow = true;
   lampLight.shadow.mapSize.set(512, 512);
   lampLight.shadow.bias = -0.002;
+  lampLight.shadow.radius = 4;
   g.add(lampLight);
 
   // Sun through the window (direction from suncalc), plus sky ambient and a soft room fill.
@@ -205,7 +283,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   sun.shadow.mapSize.set(opts.shadowMapSize, opts.shadowMapSize);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
-  sun.shadow.radius = 3;
+  sun.shadow.radius = 4;
   const sc = sun.shadow.camera;
   sc.left = -2.8; sc.right = 2.8; sc.top = 2.6; sc.bottom = -2.6; sc.near = 0.5; sc.far = 14;
   sun.name = 'sun';
@@ -222,6 +300,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   key.shadow.mapSize.set(opts.shadowMapSize / 2, opts.shadowMapSize / 2);
   key.shadow.bias = -0.0005;
   key.shadow.normalBias = 0.02;
+  key.shadow.radius = 5;
   g.add(key, key.target);
 
   const fill = new DirectionalLight(palette.fill, 0.6);

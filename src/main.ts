@@ -24,6 +24,7 @@ import { Viking } from './props/viking';
 import { WeatherCube } from './props/weatherCube';
 import { buildSetDressing } from './props/souvenirs';
 import { ProjectOverlay } from './ui/overlay';
+import { addContactShadows } from './props/contactShadows';
 import { diceTick } from './interact/sfx';
 import { ROOM } from './scene/room';
 
@@ -96,6 +97,12 @@ async function main(): Promise<void> {
   viking.group.position.set(-0.86, ROOM.deskTop, 0.34);
   viking.group.rotation.y = 0.25;
   scene.add(viking.group);
+
+  clock.group.name = 'led_clock';
+  addContactShadows(scene, [
+    'viking', 'weather_cube', 'led_clock', 'mug', 'keyboard', 'photo_frame', 'lamp', 'lucky_cat', 'goblin_mini',
+    'rubber_duck', 'cassettes', 'mouse', 'headphones', 'lantern', 'snow_globe', 'longship_model', 'sketchbook',
+  ]);
 
   const pointer = new Pointer(renderer.domElement, hero.camera);
   pointer.add({ objects: [d20.mesh], onClick: () => d20.click(elapsed), onHover: (h) => d20.setHover(h) });
