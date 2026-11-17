@@ -3,8 +3,10 @@ import type { Channel } from '../screens/channels';
 import { createCrtMaterial } from '../screens/crtMaterial';
 import type { ScreenSource } from '../screens/screens';
 import { InfoScreen, type DeskInfo } from '../screens/infoScreens';
+import { VibeScreen } from '../screens/screens';
+import { BoxGeometry, Mesh as ThreeMesh, MeshPhysicalMaterial as WoodMat } from 'three';
 import { buildCrt, plateTexture, type CrtBuild } from './crt';
-import { heroSlot, type Slot } from './layout';
+import { PLANK, heroSlot, type Slot } from './layout';
 
 interface Monitor {
   channel: Channel;
@@ -31,6 +33,13 @@ export class Monitors {
 
   constructor(private readonly opts: { screenRes: number }) {
     this.group.name = 'monitors';
+    // The worn wooden plank that carries the top row.
+    const plank = new ThreeMesh(new BoxGeometry(PLANK.width, PLANK.thickness, PLANK.depth), new WoodMat({ color: '#5a3622', roughness: 0.62, clearcoat: 0.2 }));
+    plank.position.set(0, PLANK.y + PLANK.thickness / 2, PLANK.z);
+    plank.castShadow = true;
+    plank.receiveShadow = true;
+    plank.name = 'crt_plank';
+    this.group.add(plank);
   }
 
   getScreen(id: string): Mesh | undefined {
@@ -68,15 +77,20 @@ export class Monitors {
     this.infoScreens = [];
     channels.forEach((ch, i) => {
       const slot = heroSlot(i);
-      const build = buildCrt(ch.id, slot.screenW, slot.variant);
-      const info = new InfoScreen(ch.screen, ch.tint, i === 0 ? this.opts.screenRes : Math.round(this.opts.screenRes * 0.84), i / channels.length);
-      this.infoScreens.push(info);
-      const source: ScreenSource = info;
+      const build = buildCrt(ch.id, slot.screenW, slot.variant, slot.model, slot.stickers, i);
+      let source: ScreenSource;
+      if (ch.screen === 'vibe') {
+        source = new VibeScreen({ name: ch.name, arts: ch.arts ?? [] }, i, Math.round(this.opts.screenRes * 0.67));
+      } else {
+        const info = new InfoScreen(ch.screen, ch.tint, i === 0 ? this.opts.screenRes : Math.round(this.opts.screenRes * 0.84), i / channels.length);
+        this.infoScreens.push(info);
+        source = info;
+      }
       const material = createCrtMaterial(source.texture, (i * 0.137) % 1, source.size, source.art, source.artXform);
       const u = material.uniforms;
       u.uTint.value = new Color(ch.tint);
       u.uBrightness.value = 1;
-      u.uEmissive.value = 2.0;
+      u.uEmissive.value = ch.screen === 'vibe' ? 1.5 : 2.0;
       build.screen.material = material;
       build.sticky.visible = !!ch.sticky;
       build.plate.material.map = plateTexture(ch.name);

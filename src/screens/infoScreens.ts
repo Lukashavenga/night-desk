@@ -4,8 +4,26 @@ import { attentionOf, type BoardState } from '../data/board';
 import type { Weather, WeatherKind } from '../data/weather';
 import { AMSTERDAM } from '../time/sceneTime';
 import type { ScreenSource } from './screens';
+import { themeImage, tintedArt } from './themes';
+import fjordUrl from '../../assets/screens/fjord.png';
+import galaxyUrl from '../../assets/screens/galaxy.png';
+import sourcebookUrl from '../../assets/screens/sourcebook.jpg';
+import dungeonUrl from '../../assets/terminal/dungeon.png';
+import skylineUrl from '../../assets/screens/amsterdam.png';
+import worldUrl from '../../assets/screens/world.png';
 
-export type InfoKind = 'chronos' | 'sky' | 'realms' | 'quests' | 'ledger' | 'mana' | 'omen';
+export type InfoKind = 'game' | 'chronos' | 'sky' | 'realms' | 'quests' | 'ledger' | 'mana' | 'omen';
+
+/** Pixel-art backdrop behind each screen's info (tinted to the tube's phosphor unless 'color'). */
+const BG: Partial<Record<InfoKind, { url: string; alpha: number; color?: boolean }>> = {
+  game: { url: fjordUrl, alpha: 1 },
+  chronos: { url: worldUrl, alpha: 0.32 },
+  sky: { url: skylineUrl, alpha: 0.42 },
+  quests: { url: dungeonUrl, alpha: 0.3 },
+  ledger: { url: sourcebookUrl, alpha: 0.22, color: true },
+  mana: { url: galaxyUrl, alpha: 0.4 },
+  omen: { url: galaxyUrl, alpha: 0.3 },
+};
 
 /** Everything the info screens read. */
 export interface DeskInfo {
@@ -124,6 +142,13 @@ export class InfoScreen implements ScreenSource {
     ctx.shadowColor = opts.color ?? this.color;
     ctx.shadowBlur = 10 * s;
     ctx.globalAlpha = opts.alpha ?? 1;
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(3, px * 0.14) * s;
+    ctx.strokeStyle = 'rgba(0,0,0,0.78)';
+    ctx.strokeText(str, x * s, y * s, opts.max ? opts.max * s : undefined);
+    ctx.restore();
     ctx.fillText(str, x * s, y * s, opts.max ? opts.max * s : undefined);
     ctx.globalAlpha = 1;
     return ctx.measureText(str).width / s;
@@ -136,10 +161,26 @@ export class InfoScreen implements ScreenSource {
     ctx.shadowBlur = 0;
     ctx.fillStyle = '#020306';
     ctx.fillRect(0, 0, W, H);
+    const bg = BG[this.kind];
+    const img = bg ? themeImage(bg.url, () => (this.dirty = true)) : undefined;
+    if (bg && img) {
+      const src = bg.color ? img : tintedArt(img, this.color);
+      const sw = src instanceof HTMLImageElement ? src.naturalWidth : src.width;
+      const sh = src instanceof HTMLImageElement ? src.naturalHeight : src.height;
+      const k = Math.max(W / sw, H / sh);
+      const cw = W / k;
+      const ch = H / k;
+      ctx.save();
+      ctx.globalAlpha = bg.alpha;
+      ctx.imageSmoothingEnabled = !!bg.color;
+      ctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, W, H);
+      ctx.restore();
+    }
     if (this.dither) {
       ctx.fillStyle = this.dither;
       ctx.fillRect(0, 0, W, H);
     }
+    if (!title) return;
     // Title strip (inverse video), inside the tube's safe area.
     ctx.fillStyle = this.color;
     ctx.fillRect(56 * s, 40 * s, W - 112 * s, 48 * s);
@@ -243,6 +284,7 @@ export class InfoScreen implements ScreenSource {
   private draw(t: number): void {
     const now = this.info.now?.() ?? new Date();
     switch (this.kind) {
+      case 'game': this.drawGame(t); break;
       case 'chronos': this.drawChronos(now, t); break;
       case 'sky': this.drawSky(t); break;
       case 'realms': this.drawRealms(now); break;
@@ -259,34 +301,52 @@ export class InfoScreen implements ScreenSource {
     this.frame('CHRONOS', 'AMSTERDAM');
     const hh = fmt(now, tz, { hour: '2-digit' });
     const mm = fmt(now, tz, { minute: '2-digit' }).padStart(2, '0');
-    const ss = fmt(now, tz, { second: '2-digit' }).padStart(2, '0');
     const colon = Math.floor(t * 2) % 2 === 0 ? ':' : ' ';
-    this.text(`${hh}${colon}${mm}`, 300, 268, 200, { align: 'center' });
-    this.text(ss, 520, 268, 64, { align: 'left', alpha: 0.7 });
-    const date = fmt(now, tz, { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase();
-    this.text(date, 320, 322, 40, { align: 'center' });
+    this.text(`${hh}${colon}${mm}`, 320, 236, 170, { align: 'center' });
+    this.text(fmt(now, tz, { weekday: 'short', day: 'numeric', month: 'short' }).toUpperCase(), 320, 282, 38, { align: 'center' });
     const times = getTimes(now, AMSTERDAM.lat, AMSTERDAM.lon);
     const hm = (d: Date | null) => (d ? fmt(d, tz, { hour: '2-digit', minute: '2-digit' }) : '--:--');
-    this.text(`SUNRISE ${hm(times.sunrise)}  ·  SUNSET ${hm(times.sunset)}`, 320, 364, 30, { align: 'center', alpha: 0.75 });
+    this.text(`☀ ${hm(times.sunrise)} · ☾ ${hm(times.sunset)}`, 320, 316, 28, { align: 'center', alpha: 0.75 });
+    const amsDay = fmt(now, tz, { year: 'numeric', month: '2-digit', day: '2-digit' });
+    const realms = [{ tz: 'America/New_York', code: 'NYC' }, { tz: 'America/Los_Angeles', code: 'CAL' }, { tz: 'Australia/Sydney', code: 'SYD' }];
+    realms.forEach((r, i) => {
+      const x = 140 + i * 180;
+      const day = fmt(now, r.tz, { year: 'numeric', month: '2-digit', day: '2-digit' });
+      const rel = day > amsDay ? ' +1' : day < amsDay ? ' -1' : '';
+      this.text(`${r.code}${rel}`, x, 362, 22, { align: 'center', family: PX, alpha: 0.85 });
+      this.text(fmt(now, r.tz, { hour: '2-digit', minute: '2-digit' }), x, 414, 58, { align: 'center' });
+    });
+  }
+
+  /** The Starfall fjord as a game title screen, waiting for PRESS START (opens the terminal). */
+  private drawGame(t: number): void {
+    const { ctx, s } = this;
+    const W = ctx.canvas.width;
+    this.frame('', '');
+    // Hide the title strip for this one: a clean title screen.
+    const img = themeImage(fjordUrl, () => (this.dirty = true));
+    if (img) {
+      const art = tintedArt(img, this.color);
+      const k = Math.max(W / art.width, ctx.canvas.height / art.height);
+      const cw = W / k;
+      const ch = ctx.canvas.height / k;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(art, (art.width - cw) / 2, (art.height - ch) / 2, cw, ch, 0, 0, W, ctx.canvas.height);
+      ctx.imageSmoothingEnabled = true;
+    }
+    const grad = ctx.createLinearGradient(0, 0, 0, 170 * s);
+    grad.addColorStop(0, 'rgba(2,3,6,0.85)');
+    grad.addColorStop(1, 'rgba(2,3,6,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, 170 * s);
+    this.text('NIGHT//DESK', 320, 118, 74, { align: 'center', family: PX });
+    this.text('— A QUEST LOG IN THE NORTH —', 320, 150, 24, { align: 'center', alpha: 0.8 });
     const live = this.info.board?.projects.filter((p) => p.status !== 'archived') ?? [];
     const you = live.filter((p) => attentionOf(p) === 'you').length;
-    const { ctx, s } = this;
-    const red = '#ff5a4a';
-    ctx.shadowBlur = 0;
-    if (you) {
-      ctx.fillStyle = red;
-      ctx.globalAlpha = 0.85 + 0.15 * Math.sin(t * 4);
-      ctx.fillRect(56 * s, 392 * s, 528 * s, 46 * s);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = '#100204';
-      ctx.font = this.font(22, PX);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`! ${you} QUEST${you > 1 ? 'S' : ''} NEED${you > 1 ? '' : 'S'} YOU · ENTER ▸`, 320 * s, 416 * s);
-      ctx.textBaseline = 'alphabetic';
-    } else {
-      this.text('▸ ENTER NIGHT//DESK', 320, 424, 30, { align: 'center', family: PX, alpha: Math.floor(t * 2) % 2 ? 1 : 0.6 });
-    }
+    if (Math.floor(t * 1.6) % 2 === 0) this.text('▶ PRESS START', 320, 392, 40, { align: 'center', family: PX, color: '#ffffff' });
+    this.text(you ? `! ${you} QUEST${you > 1 ? 'S' : ''} AWAIT${you > 1 ? '' : 'S'}` : `${live.length} QUESTS · ALL CLEAR`, 320, 430, 24, { align: 'center', family: PX, color: you ? '#ff5a4a' : this.color });
+    this.text('1P', 80, 74, 22, { family: PX, alpha: 0.8 });
+    this.text('CREDIT 01', 560, 74, 22, { family: PX, align: 'right', alpha: 0.8 });
   }
 
   private drawSky(t: number): void {
@@ -360,10 +420,10 @@ export class InfoScreen implements ScreenSource {
     const events = (this.info.board?.schedule?.events ?? [])
       .filter((e) => Date.parse(e.start) > now.getTime() - 30 * 60_000)
       .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
-      .slice(0, 3);
+      .slice(0, 2);
+    this.drawOmenLine(now);
     if (!events.length) {
-      this.text('NOTHING', 320, 240, 80, { align: 'center' });
-      this.text('SCHEDULED', 320, 310, 56, { align: 'center', alpha: 0.7 });
+      this.text('NOTHING SCHEDULED', 320, 230, 52, { align: 'center' });
       return;
     }
     const dayKey = (d: Date) => fmt(d, tz, { year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -371,7 +431,7 @@ export class InfoScreen implements ScreenSource {
     const tomorrow = dayKey(new Date(now.getTime() + 864e5));
     events.forEach((e, i) => {
       const d = new Date(e.start);
-      const y = 178 + i * 92;
+      const y = 168 + i * 88;
       const k = dayKey(d);
       const label = k === today ? '' : k === tomorrow ? 'TMRW' : fmt(d, tz, { weekday: 'short' }).toUpperCase();
       this.text(fmt(d, tz, { hour: '2-digit', minute: '2-digit' }), 76, y + 10, 64);
@@ -379,6 +439,21 @@ export class InfoScreen implements ScreenSource {
       this.text(e.title.toUpperCase(), 230, y, 40, { max: 340 });
       if (e.location) this.text(e.location, 230, y + 34, 30, { alpha: 0.65, max: 340 });
     });
+  }
+
+  private drawOmenLine(now: Date): void {
+    const pool = (this.info.board?.notes ?? []).filter((n) => n.remind).sort((a, c) => a.id.localeCompare(c.id));
+    const note = pool.length ? pool[Math.floor(now.getTime() / 864e5) % pool.length] : undefined;
+    if (!note) return;
+    const { ctx, s } = this;
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = this.color;
+    ctx.globalAlpha = 0.5;
+    ctx.fillRect(70 * s, 336 * s, 500 * s, 2 * s);
+    ctx.globalAlpha = 1;
+    ctx.font = this.font(30);
+    const lines = wrap(ctx, `“${note.text}”`, 500 * s, 2);
+    lines.forEach((l, i) => this.text(l, 320, 374 + i * 32, 30, { align: 'center', color: '#e8d9ff' }));
   }
 
   private drawMana(): void {

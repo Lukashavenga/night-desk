@@ -6,7 +6,7 @@ import {
 import deskmatUrl from '../../assets/textures/deskmat.jpg';
 import wallUrl from '../../assets/textures/wall.jpg';
 import woodUrl from '../../assets/textures/wood.jpg';
-import panelUrl from '../../assets/textures/panel.jpg';
+import panelUrl from '../../assets/textures/wall-grunge.jpg';
 import paintingUrl from '../../assets/art/dark-knight.jpg';
 import type { SkyState } from '../time/skyState';
 import { palette } from './palette';
@@ -18,7 +18,7 @@ export const ROOM = {
   wallZ: -0.55, // inner face of back wall
   leftX: -1.95,
   rightX: 1.95,
-  height: 2.7,
+  height: 3.0,
   deskTop: 0.74,
   deskX: [-1.45, 1.45] as const,
   deskFront: 0.55,
@@ -70,8 +70,8 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const wallMat = new MeshStandardMaterial({ color: '#f0dde6' });
   applyPbr(wallMat, wallUrl, { normalStrength: 4, roughness: [0.78, 0.98], anisotropy: an });
   // Back wall: dark tongue-and-groove paneling, satin finish.
-  const panelMat = new MeshPhysicalMaterial({ color: '#e2cfc2', clearcoat: 0.15, clearcoatRoughness: 0.4 });
-  applyPbr(panelMat, panelUrl, { normalStrength: 4, roughness: [0.42, 0.8], anisotropy: an });
+  const panelMat = new MeshPhysicalMaterial({ color: '#f2e2ec' });
+  applyPbr(panelMat, panelUrl, { normalStrength: 5, roughness: [0.7, 0.95], anisotropy: an, repeat: [1, 1] });
   const floorMat = new MeshStandardMaterial({ color: '#8a7a74' });
   applyPbr(floorMat, woodUrl, { normalStrength: 2.5, roughness: [0.4, 0.8], anisotropy: an });
   // Varnished wood: grain in the base layer, a glossy clearcoat on top.
@@ -106,8 +106,8 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   back.add(box(win.x1 - win.x0, win.y0, t, panelMat, (win.x0 + win.x1) / 2, win.y0 / 2, wz, 1.1));
   back.add(box(win.x1 - win.x0, height - win.y1, t, panelMat, (win.x0 + win.x1) / 2, (win.y1 + height) / 2, wz, 1.1));
   g.add(back);
-  g.add(box(t, height, 3.2, wallMat, leftX - t / 2, height / 2, wallZ + 1.6, 1.4, 'wall_left'));
-  g.add(box(t, height, 3.2, wallMat, rightX + t / 2, height / 2, wallZ + 1.6, 1.4, 'wall_right'));
+  g.add(box(t, height, 3.2, panelMat, leftX - t / 2, height / 2, wallZ + 1.6, 1.4, 'wall_left'));
+  g.add(box(t, height, 3.2, panelMat, rightX + t / 2, height / 2, wallZ + 1.6, 1.4, 'wall_right'));
 
   // Window: frame, mullions, sill and a faintly reflective pane.
   const fw = 0.06;
@@ -250,8 +250,8 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
 
   // Framed Lofoten print above the CRT wall, lit by a brass picture light.
   // Gilded oil painting (portrait) above the CRT wall.
-  const printW = 0.27;
-  const printH = 0.405;
+  const printW = 0.2;
+  const printH = 0.3;
   const print = new Group();
   print.name = 'painting_knight';
   const frameWood = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 0.85, roughness: 0.34, clearcoat: 0.4, clearcoatRoughness: 0.3 });
@@ -271,28 +271,28 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const glassP = new Mesh(new PlaneGeometry(printW, printH), new MeshPhysicalMaterial({ color: '#000', roughness: 0.05, transparent: true, opacity: 0.1, depthWrite: false }));
   glassP.position.z = 0.006;
   print.add(mount, art, glassP);
-  print.position.set(-0.04, 1.79, wallZ + 0.02);
+  print.position.set(0.47, 1.86, wallZ + 0.02);
   g.add(print);
   const brassP = new MeshPhysicalMaterial({ color: '#c8964a', roughness: 0.25, metalness: 1 });
-  const picLight = new Mesh(new CylinderGeometry(0.012, 0.012, 0.2, 20), brassP);
+  const picLight = new Mesh(new CylinderGeometry(0.011, 0.011, 0.15, 20), brassP);
   picLight.rotation.z = Math.PI / 2;
-  picLight.position.set(-0.04, 1.79 + printH / 2 + fb + 0.035, wallZ + 0.09);
+  picLight.position.set(0.47, 1.86 + printH / 2 + fb + 0.035, wallZ + 0.09);
   const picArm = new Mesh(new CylinderGeometry(0.004, 0.004, 0.08, 10), brassP);
   picArm.rotation.x = Math.PI / 2 - 0.4;
-  picArm.position.set(-0.04, 1.79 + printH / 2 + fb + 0.02, wallZ + 0.05);
-  const picGlow = new Mesh(new BoxGeometry(0.17, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffd9a0').multiplyScalar(3), toneMapped: false }));
-  picGlow.position.set(-0.04, picLight.position.y - 0.012, wallZ + 0.09);
+  picArm.position.set(0.47, 1.86 + printH / 2 + fb + 0.02, wallZ + 0.05);
+  const picGlow = new Mesh(new BoxGeometry(0.12, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffd9a0').multiplyScalar(3), toneMapped: false }));
+  picGlow.position.set(0.47, picLight.position.y - 0.012, wallZ + 0.09);
   g.add(picLight, picArm, picGlow);
   const picSpot = new SpotLight('#ffcf90', 1.6, 0.8, 0.9, 0.8, 1.5);
   picSpot.position.copy(picGlow.position);
-  picSpot.target.position.set(-0.04, 1.74, wallZ);
+  picSpot.target.position.set(0.47, 1.82, wallZ);
   g.add(picSpot, picSpot.target);
 
   // Linen curtains either side of the window; backlit by the sky (fake translucency).
   const linen = document.createElement('canvas');
   linen.width = linen.height = 256;
   const lctx = linen.getContext('2d')!;
-  lctx.fillStyle = '#b89c78';
+  lctx.fillStyle = '#5e4a52';
   lctx.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 256; i += 2) {
     lctx.fillStyle = 'rgba(80,60,40,' + (0.04 + Math.random() * 0.05) + ')';

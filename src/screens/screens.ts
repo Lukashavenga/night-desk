@@ -1,8 +1,8 @@
 import {
-  CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, TextureLoader, Vector2, Vector4, type Texture,
+  CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, Texture, Vector2, Vector4,
 } from 'three';
 /** Artwork played through a tube (kept for art channels). */
-export interface VibeConfig { name: string; art: string; pan?: [number, number] }
+export interface VibeConfig { name: string; arts: string[]; pan?: [number, number] }
 
 export const SCREEN_FONT = 'VT323';
 const FONT = `${SCREEN_FONT}, Consolas, monospace`;
@@ -32,7 +32,6 @@ function canvas(w: number): { c: HTMLCanvasElement; ctx: CanvasRenderingContext2
   return { c, ctx, tex, size: new Vector2(c.width, c.height) };
 }
 
-const loader = new TextureLoader();
 
 /**
  * A "vibe" channel: artwork panned slowly by the shader (Ken Burns), with VHS tracking
@@ -53,6 +52,7 @@ export class VibeScreen implements ScreenSource {
   private nextOsd: number;
   private lastOsdKey = '';
   private readonly seed: number;
+  private flipEvery: number;
 
   constructor(private readonly ch: VibeConfig, private readonly index: number, width = 512) {
     const k = canvas(width);
@@ -61,14 +61,32 @@ export class VibeScreen implements ScreenSource {
     this.size = k.size;
     this.seed = (index * 0.377) % 1;
     this.nextGlitch = 3 + this.seed * 6;
+    this.flipEvery = 0;
     this.nextOsd = 18 + this.seed * 20;
-    this.art = loader.load(ch.art, (t) => {
-      const img = t.image as HTMLImageElement;
-      this.aspect = img.naturalWidth / img.naturalHeight;
-    });
+    this.art = new Texture();
     this.art.colorSpace = SRGBColorSpace;
+    this.images = ch.arts.map((url, k) => {
+      const img = new Image();
+      img.onload = () => {
+        if (k === this.current) this.show(k);
+      };
+      img.src = url;
+      return img;
+    });
     this.art.anisotropy = 8;
     this.drawOsd(0);
+  }
+
+  private images: HTMLImageElement[] = [];
+  private current = 0;
+
+  private show(k: number): void {
+    const img = this.images[k];
+    if (!img?.complete || !img.naturalWidth) return;
+    this.current = k;
+    this.art.image = img;
+    this.aspect = img.naturalWidth / img.naturalHeight;
+    this.art.needsUpdate = true;
   }
 
   /** Pan/zoom over the image, keeping it covering the 4:3 tube. */
@@ -123,11 +141,17 @@ export class VibeScreen implements ScreenSource {
     this.updateXform(t);
     // Glitch schedule: short VHS tears, occasionally a bigger channel-flip with static + OSD.
     if (t > this.nextGlitch) {
-      const big = Math.random() < 0.28;
+      this.flipEvery++;
+      const big = this.flipEvery % 4 === 0 || Math.random() < 0.12;
       this.glitchPeak = big ? 1 : 0.35 + Math.random() * 0.3;
       this.glitchEnd = t + (big ? 0.45 : 0.12 + Math.random() * 0.25);
       this.nextGlitch = t + 6 + Math.random() * 12;
-      if (big) this.osdUntil = t + 3.5;
+      if (big) {
+        this.osdUntil = t + 3.5;
+        // Channel flip: switch to the next artwork mid-static.
+        const next = (this.current + 1) % this.images.length;
+        window.setTimeout(() => this.show(next), 180);
+      }
     }
     if (t > this.nextOsd) {
       this.osdUntil = t + 3.5;

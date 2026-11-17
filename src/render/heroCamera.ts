@@ -14,7 +14,7 @@ const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 
 export class HeroCamera {
   readonly camera: PerspectiveCamera;
   readonly basePos = new Vector3(0.02, 1.42, 2.2);
-  readonly baseTarget = new Vector3(-0.06, 1.17, -0.2);
+  readonly baseTarget = new Vector3(-0.06, 1.24, -0.2);
   drift = 1;
   /** Drift used when returning to the hero shot (0 for still screenshots). */
   homeDrift = 1;
@@ -35,11 +35,32 @@ export class HeroCamera {
     return !!this.focused;
   }
 
-  /** Narrow viewports widen the FOV so the whole CRT wall stays in frame. */
+  private portrait?: boolean;
+
+  /**
+   * Landscape keeps the classic hero framing. Tall/portrait screens (e.g. a 2K monitor on its
+   * side) get their own composition: posters and neon above, the CRT stack in the middle, the
+   * desk and the chair with its blanket in the foreground.
+   */
   fitAspect(aspect: number): void {
     this.camera.aspect = aspect;
-    const minHalfWidth = aspect < 1 ? 0.42 : 0.58; // tan of the horizontal half-angle
-    const vfov = 2 * Math.atan(minHalfWidth / aspect) * (180 / Math.PI);
+    const portrait = aspect < 0.8;
+    if (portrait !== this.portrait) {
+      this.portrait = portrait;
+      if (portrait) {
+        this.home.pos.set(0.08, 1.56, 2.2);
+        this.home.target.set(0.04, 1.5, -0.3);
+      } else {
+        this.home.pos.set(0.02, 1.44, 2.42);
+        this.home.target.set(-0.03, 1.31, -0.2);
+      }
+      if (!this.focused && !this.tween) {
+        this.basePos.copy(this.home.pos);
+        this.baseTarget.copy(this.home.target);
+      }
+    }
+    const halfWidth = portrait ? 0.3 : aspect < 1 ? 0.42 : 0.58; // tan of the horizontal half-angle
+    const vfov = 2 * Math.atan(halfWidth / aspect) * (180 / Math.PI);
     this.camera.fov = Math.max(36, vfov);
     this.camera.updateProjectionMatrix();
     // Keep a focused screen framed after a resize.

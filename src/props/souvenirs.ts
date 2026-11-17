@@ -17,6 +17,9 @@ import { leaningFrame, tapedPoster } from './wallArt';
 import oniUrl from '../../assets/art/oni.jpg';
 import vampiresUrl from '../../assets/channels/vampires.jpg';
 import redEyeUrl from '../../assets/channels/red-eye.jpg';
+import lichUrl from '../../assets/channels/lich.jpg';
+import knightCafeUrl from '../../assets/channels/knight.jpg';
+import { heroSlot } from '../scene/layout';
 
 const loader = new TextureLoader();
 function tex(url: string, repeat = 1): CanvasTexture | ReturnType<TextureLoader['load']> {
@@ -623,7 +626,21 @@ export function buildSetDressing(fx: FloatText): SetDressing {
 
   // Wall art: the oni poster taped beside the painting, two prints leaning on the low shelf.
   const oni = tapedPoster(oniUrl, 0.2, 0.267);
-  oni.position.set(0.29, 1.77, ROOM.wallZ + 0.012);
+  oni.position.set(0.84, 1.84, ROOM.wallZ + 0.012);
+  oni.scale.setScalar(0.85);
+  // The big poster under the pink neon tube, and more taped up around it.
+  const big = tapedPoster(vampiresUrl, 0.5, 0.375);
+  big.position.set(0.07, 2.04, ROOM.wallZ + 0.01);
+  big.rotation.z = 0.012;
+  group.add(big);
+  const lich = tapedPoster(lichUrl, 0.34, 0.255);
+  lich.position.set(0.66, 2.3, ROOM.wallZ + 0.011);
+  lich.rotation.z = 0.035;
+  group.add(lich);
+  const cafe = tapedPoster(knightCafeUrl, 0.3, 0.225);
+  cafe.position.set(0.6, 2.62, ROOM.wallZ + 0.011);
+  cafe.rotation.z = -0.03;
+  group.add(cafe);
   oni.rotation.z = -0.03;
   group.add(oni);
   const f1 = leaningFrame(vampiresUrl, 0.26, 0.2);
@@ -635,9 +652,16 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   f2.rotation.y = -0.2;
   group.add(f2);
 
+  placeCrtTopProps(group);
+  const books = bookStack();
+  books.position.set(-1.3, deskY, 0.42);
+  books.rotation.y = 0.35;
+  books.scale.setScalar(0.85);
+  group.add(books);
+
   const chair = chairWithBlanket();
-  chair.position.set(0.58, 0.4, 1.32);
-  chair.rotation.y = -0.38;
+  chair.position.set(0.52, 0.4, 1.08);
+  chair.rotation.y = -0.42;
   group.add(chair);
 
   const ship = longship();
@@ -655,7 +679,7 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   group.add(lamp.group);
 
   const book = sketchbook();
-  book.position.set(-0.47, deskY, 0.47);
+  book.position.set(-0.22, deskY, 0.48);
   book.rotation.y = 0.28;
   group.add(book);
 
@@ -702,4 +726,145 @@ export function buildSetDressing(fx: FloatText): SetDressing {
       if (index === 1) build.group.add(crtCloth(_slot.screenW));
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Little things on top of the CRT wall
+
+function hornGeo(side: 1 | -1, s: number): TubeGeometry {
+  const curve = new CatmullRomCurve3([new Vector3(0, 0, 0), new Vector3(side * 0.6 * s, 0.3 * s, 0), new Vector3(side * 0.9 * s, 0.95 * s, 0), new Vector3(side * 0.75 * s, 1.4 * s, 0)]);
+  const segs = 20;
+  const radial = 10;
+  const geo = new TubeGeometry(curve, segs, 0.2 * s, radial, false);
+  const pos = geo.attributes.position;
+  const p = new Vector3();
+  const v = new Vector3();
+  for (let i = 0; i <= segs; i++) {
+    curve.getPointAt(i / segs, p);
+    const k = Math.max(0.03, 1 - (i / segs) ** 1.2);
+    for (let j = 0; j <= radial; j++) {
+      const idx = i * (radial + 1) + j;
+      v.fromBufferAttribute(pos, idx).sub(p).multiplyScalar(k).add(p);
+      pos.setXYZ(idx, v.x, v.y, v.z);
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** A horned viking helmet resting on a CRT. */
+export function vikingHelmet(): Group {
+  const g = new Group();
+  const steel = new MeshPhysicalMaterial({ color: '#7f858c', metalness: 0.9, roughness: 0.38, clearcoat: 0.3 });
+  const brass = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.32 });
+  const horn = new MeshPhysicalMaterial({ color: '#e7dcc4', roughness: 0.4, clearcoat: 0.6 });
+  const R = 0.075;
+  g.add(mesh(new SphereGeometry(R, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), steel, 0, 0, 0));
+  g.add(mesh(new TorusGeometry(R, 0.007, 10, 40).rotateX(Math.PI / 2), brass, 0, 0.004, 0));
+  g.add(mesh(new BoxGeometry(0.012, R * 0.95, 0.01), brass, 0, R * 0.5, R * 0.85, false).rotateX(-0.35));
+  for (const side of [-1, 1] as const) g.add(mesh(hornGeo(side, 0.07), horn, side * R * 0.85, R * 0.45, 0));
+  g.name = 'viking_helmet';
+  return g;
+}
+
+/** A painted knight miniature with a spear. */
+export function knightFigure(): Group {
+  const g = new Group();
+  const metal = new MeshPhysicalMaterial({ color: '#8a8f96', metalness: 0.85, roughness: 0.35 });
+  const dark = new MeshStandardMaterial({ color: '#2a2a30', roughness: 0.6 });
+  g.add(mesh(new CylinderGeometry(0.03, 0.033, 0.008, 24), dark, 0, 0.004, 0));
+  for (const s of [-1, 1]) g.add(mesh(new CapsuleGeometry(0.007, 0.03, 4, 8), metal, s * 0.009, 0.026, 0));
+  g.add(mesh(new CapsuleGeometry(0.016, 0.03, 6, 12), metal, 0, 0.062, 0));
+  g.add(mesh(new SphereGeometry(0.014, 16, 12), metal, 0, 0.098, 0));
+  g.add(mesh(new BoxGeometry(0.02, 0.003, 0.004), dark, 0, 0.099, 0.013, false));
+  const cape = mesh(new PlaneGeometry(0.04, 0.06), new MeshStandardMaterial({ color: '#7a1420', roughness: 0.8, side: DoubleSide }), 0, 0.06, -0.017);
+  g.add(cape);
+  const spear = mesh(new CylinderGeometry(0.0015, 0.0015, 0.13, 6), dark, 0.024, 0.07, 0.006);
+  g.add(spear);
+  g.add(mesh(new ConeGeometry(0.004, 0.014, 6), metal, 0.024, 0.142, 0.006, false));
+  g.add(mesh(new BoxGeometry(0.004, 0.03, 0.022), new MeshStandardMaterial({ color: '#2a3c6a', roughness: 0.6 }), -0.02, 0.06, 0.006));
+  g.name = 'knight_figure';
+  return g;
+}
+
+/** A stack of VHS tapes with handwritten labels. */
+export function vhsStack(): Group {
+  const g = new Group();
+  const titles = ['SYNTH NIGHTS', 'RAID VODs', 'D&D S3', 'ANIME 1994'];
+  titles.forEach((t, i) => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 40;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#141416';
+    ctx.fillRect(0, 0, 256, 40);
+    ctx.fillStyle = '#efe8d6';
+    ctx.fillRect(20, 6, 200, 28);
+    ctx.fillStyle = '#26245e';
+    ctx.font = 'bold 22px "Segoe Print", "Comic Sans MS", cursive';
+    ctx.fillText(t, 28, 28);
+    const tex = new CanvasTexture(c);
+    tex.colorSpace = SRGBColorSpace;
+    const side = new MeshPhysicalMaterial({ color: '#141416', roughness: 0.3, clearcoat: 0.6 });
+    const label = new MeshStandardMaterial({ map: tex, roughness: 0.6 });
+    const box = new Mesh(new BoxGeometry(0.188, 0.025, 0.104), [side, side, side, side, label, side]);
+    box.position.set((i % 2 ? 0.006 : -0.004), 0.0125 + i * 0.025, (i % 3) * 0.004);
+    box.rotation.y = (i - 1.5) * 0.06;
+    box.castShadow = true;
+    box.receiveShadow = true;
+    g.add(box);
+  });
+  g.name = 'vhs_stack';
+  return g;
+}
+
+/** A stack of thick old books (foreground clutter). */
+export function bookStack(): Group {
+  const g = new Group();
+  const cols = ['#3a2416', '#5a1a1a', '#1f2f3a', '#3e3018'];
+  let y = 0;
+  cols.forEach((c, i) => {
+    const w = 0.24 - i * 0.02;
+    const h = 0.045 + (i % 2) * 0.012;
+    const leather = new MeshPhysicalMaterial({ color: c, roughness: 0.55, clearcoat: 0.25 });
+    const pages = new MeshStandardMaterial({ color: '#a89c84', roughness: 0.9 });
+    const b = new Mesh(new BoxGeometry(w, h, 0.17), [leather, pages, leather, leather, pages, leather]);
+    b.position.set((i % 2 ? 0.012 : -0.01), y + h / 2, 0);
+    b.rotation.y = (i - 1.5) * 0.12;
+    b.castShadow = true;
+    b.receiveShadow = true;
+    g.add(b);
+    const band = new Mesh(new BoxGeometry(0.006, h + 0.002, 0.171), new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.3 }));
+    band.position.set(b.position.x - w * 0.36, b.position.y, 0);
+    band.rotation.y = b.rotation.y;
+    g.add(band);
+    y += h;
+  });
+  g.name = 'book_stack';
+  return g;
+}
+
+/** Places the CRT-top props on the wall's top row. */
+export function placeCrtTopProps(group: Group): void {
+  const topOf = (i: number) => {
+    const s = heroSlot(i);
+    const d = crtDims(s.screenW, s.model);
+    return { x: s.x, y: s.y + d.caseH, z: s.z - d.depth * 0.42, rotY: s.rotY };
+  };
+  const c = topOf(0);
+  const helmet = vikingHelmet();
+  helmet.position.set(c.x + 0.04, c.y, c.z);
+  helmet.rotation.y = 0.3;
+  group.add(helmet);
+  const r = topOf(2);
+  const knight = knightFigure();
+  knight.position.set(r.x + 0.08, r.y, r.z + 0.02);
+  knight.rotation.y = -0.5;
+  knight.scale.setScalar(1.3);
+  group.add(knight);
+  const l = topOf(1);
+  const vhs = vhsStack();
+  vhs.position.set(l.x - 0.01, l.y, l.z + 0.02);
+  vhs.rotation.y = 0.15;
+  group.add(vhs);
 }

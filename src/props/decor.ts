@@ -129,52 +129,37 @@ function fairyLights(points: Vector3[], perMeter = 9): { group: Group; update(t:
   };
 }
 
-/** Neon sign: mountains, a sun and two pines, as glowing tubes on a dark acrylic backplate. */
+/** Pink neon tube light (bare fluorescent-style bar) with metal end caps; flickers now and then. */
 function neonSign(): { group: Group; update(t: number): void; buzz(now: number): void } {
   const g = new Group();
-  const S = 0.0042; // path units → metres
-  const strokes: [number, number][][] = [
-    // mountains
-    [[0, 0], [22, 34], [32, 20], [52, 52], [66, 32], [78, 46], [100, 12], [110, 0]],
-    // snow line
-    [[44, 40], [52, 52], [58, 43]],
-    // sun arc
-    ...[0].map(() => Array.from({ length: 25 }, (_, i) => {
-      const a = Math.PI * (i / 24);
-      return [62 + Math.cos(a) * 18, 58 + Math.sin(a) * 18] as [number, number];
-    })),
-    // pines
-    [[8, 0], [14, 18], [20, 0]], [[11, 9], [14, 24], [17, 9]],
-    [[94, 0], [99, 15], [104, 0]],
-    // base line
-    [[-6, -4], [116, -4]],
-  ];
-  const mat = new MeshBasicMaterial({ color: new Color('#ff3a5c').multiplyScalar(3.2), toneMapped: false });
-  const geos = strokes.map((pts) => {
-    const curve = new CatmullRomCurve3(pts.map(([x, y]) => new Vector3(x * S, y * S, 0)), false, 'catmullrom', 0.05);
-    return new TubeGeometry(curve, pts.length * 8, 0.0042, 8, false);
+  const L = 0.56;
+  const mat = new MeshBasicMaterial({ color: new Color('#ff4fc8').multiplyScalar(4), toneMapped: false });
+  const tube = new Mesh(new CylinderGeometry(0.014, 0.014, L, 20).rotateZ(Math.PI / 2), mat);
+  g.add(tube);
+  const metal = new MeshPhysicalMaterial({ color: '#2a2630', metalness: 0.9, roughness: 0.35 });
+  for (const side of [-1, 1]) {
+    const cap = new Mesh(new CylinderGeometry(0.02, 0.02, 0.05, 16).rotateZ(Math.PI / 2), metal);
+    cap.position.x = side * (L / 2 + 0.02);
+    const clip = new Mesh(new BoxGeometry(0.03, 0.05, 0.05), metal);
+    clip.position.set(side * (L / 2 - 0.06), 0, -0.035);
+    g.add(cap, clip);
+  }
+  const lights = [-0.22, 0.22].map((x) => {
+    const l = new PointLight('#ff4fc8', 1.6, 2.6, 2);
+    l.position.set(x, -0.06, 0.12);
+    g.add(l);
+    return l;
   });
-  const tubes = new Mesh(mergeGeometries(geos)!, mat);
-  g.add(tubes);
-  const back = new Mesh(
-    new PlaneGeometry(130 * S, 95 * S),
-    new MeshStandardMaterial({ color: '#0c0a12', roughness: 0.55, transparent: true, opacity: 0.5 }),
-  );
-  back.position.set(55 * S, 30 * S, -0.012);
-  g.add(back);
-  const glow = new PointLight('#ff3a5c', 0.6, 1.6, 2);
-  glow.position.set(55 * S, 30 * S, 0.25);
-  g.add(glow);
   const base = mat.color.clone();
   let flickerUntil = 0;
   return {
     group: g,
     update(t) {
-      if (t > flickerUntil + 4 && Math.random() < 0.002) flickerUntil = t + 0.4 + Math.random() * 0.4;
-      const on = t < flickerUntil ? (Math.random() > 0.45 ? 1 : 0.12) : 1;
-      const hum = 0.96 + 0.04 * Math.sin(t * 120);
+      if (t > flickerUntil + 6 && Math.random() < 0.0015) flickerUntil = t + 0.5 + Math.random() * 0.5;
+      const on = t < flickerUntil ? (Math.random() > 0.45 ? 1 : 0.1) : 1;
+      const hum = 0.97 + 0.03 * Math.sin(t * 120);
       mat.color.copy(base).multiplyScalar(on * hum);
-      glow.intensity = 0.5 * on;
+      for (const l of lights) l.intensity = 1.6 * on;
     },
     buzz(now) {
       flickerUntil = now + 0.9;
@@ -313,7 +298,7 @@ export function buildDecor(opts: { particles: number }): Decor {
   group.add(kb.group);
 
   const mug = mugWithSteam(opts.particles);
-  mug.group.position.set(-0.32, deskY, 0.36);
+  mug.group.position.set(-0.4, deskY, 0.3);
   mug.group.name = 'mug';
   mug.group.rotation.y = 0.6;
   group.add(mug.group);
@@ -321,13 +306,13 @@ export function buildDecor(opts: { particles: number }): Decor {
   // Fairy lights across the top of the wall and the window.
   const z = ROOM.wallZ + 0.04;
   const lights = fairyLights([
-    new Vector3(-1.92, 2.08, z + 0.05), new Vector3(-1.45, 1.9, z + 0.05), new Vector3(-0.95, 2.0, z + 0.05), new Vector3(-0.42, 1.86, z),
-    new Vector3(0.1, 1.98, z), new Vector3(0.62, 1.88, z), new Vector3(1.05, 1.99, z), new Vector3(1.5, 1.87, z), new Vector3(1.92, 2.03, z),
+    new Vector3(-1.92, 2.7, z + 0.05), new Vector3(-1.45, 2.56, z + 0.05), new Vector3(-0.95, 2.66, z + 0.05), new Vector3(-0.42, 2.58, z),
+    new Vector3(0.1, 2.7, z), new Vector3(0.62, 2.57, z), new Vector3(1.05, 2.66, z), new Vector3(1.5, 2.55, z), new Vector3(1.92, 2.68, z),
   ]);
   group.add(lights.group);
 
   const neon = neonSign();
-  neon.group.position.set(0.52, 1.62, ROOM.wallZ + 0.03);
+  neon.group.position.set(0.07, 2.36, ROOM.wallZ + 0.07);
   neon.group.rotation.y = 0;
   group.add(neon.group);
 
