@@ -4,7 +4,7 @@ import {
   Color, CubeCamera, HalfFloatType, NoToneMapping, PCFShadowMap, PMREMGenerator, SRGBColorSpace, Scene, Timer,
   WebGLCubeRenderTarget, WebGLRenderer, type WebGLRenderTarget,
 } from 'three';
-import { createAdapter } from './data';
+import { createBoard } from './data';
 import { WeatherService } from './data/weather';
 import { HeroCamera } from './render/heroCamera';
 import { createPost } from './render/post';
@@ -24,8 +24,7 @@ import { Viking } from './props/viking';
 import { WeatherCube } from './props/weatherCube';
 import { buildSetDressing } from './props/souvenirs';
 import { ProjectOverlay } from './ui/overlay';
-import { Codex } from './ui/codex';
-import { MockSchedule } from './data/schedule';
+import { Terminal } from './ui/terminal/terminal';
 import { addContactShadows } from './props/contactShadows';
 import { diceTick } from './interact/sfx';
 import { ROOM } from './scene/room';
@@ -75,7 +74,7 @@ async function main(): Promise<void> {
   const dressing = buildSetDressing(fx);
   scene.add(dressing.group);
   monitors.dress = dressing.dressCrt;
-  const adapter = createAdapter(params);
+  const { store: board, adapter } = createBoard(params);
   const initialProjects = await adapter.getProjects();
   monitors.setProjects(initialProjects);
 
@@ -135,10 +134,8 @@ async function main(): Promise<void> {
   }
   // The Starfall Tactics monitor opens the Codex: a full-screen CRT UI with every project + meta.
   const CODEX_MONITOR = 'starfall-tactics';
-  const codex = new Codex(() => void closeCodex());
-  codex.setProjects(initialProjects);
+  const codex = new Terminal(board, () => void closeCodex());
   weather.onChange((w) => codex.setWeather(w));
-  void new MockSchedule().getEvents().then((e) => codex.setEvents(e, true));
   let codexTimer: number | undefined;
   const openCodex = () => {
     const screen = monitors.getScreen(CODEX_MONITOR);
@@ -184,7 +181,6 @@ async function main(): Promise<void> {
 
   adapter.subscribe((projects) => {
     monitors.setProjects(projects);
-    codex.setProjects(projects);
     const open = overlay.openFor;
     if (!open) return;
     const p = projects.find((x) => x.id === open);

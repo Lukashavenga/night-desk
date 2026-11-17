@@ -1,15 +1,16 @@
-import { MockAdapter } from './mock';
+import { MockBoardStore, boardProjectAdapter, type BoardStore } from './board';
 import type { ProjectAdapter } from './types';
 
 export type { Project, ProjectAdapter, ScreenState } from './types';
 export { screenStateOf } from './types';
 
 /**
- * Picks the data source. Only the mock exists in milestone 1; the Project Board
- * adapter (claude db capability) gets added here and chosen when it's available.
+ * The board is the single source of truth: the terminal UI edits it, and the 3D monitors
+ * read from it. Local dev uses the mock store; the real store will wrap the Project Board's
+ * `claude db` (same schema) and slot in here.
  */
-export function createAdapter(params: URLSearchParams): ProjectAdapter {
-  const mock = new MockAdapter({ many: params.get('mock') === 'many', live: !params.has('still') });
-  (window as unknown as { __mock: MockAdapter }).__mock = mock;
-  return mock;
+export function createBoard(params: URLSearchParams): { store: BoardStore; adapter: ProjectAdapter } {
+  const store = new MockBoardStore({ many: params.get('mock') === 'many', fresh: params.has('still') || params.has('fresh') });
+  (window as unknown as { __board: BoardStore }).__board = store;
+  return { store, adapter: boardProjectAdapter(store) };
 }

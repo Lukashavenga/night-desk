@@ -34,10 +34,11 @@ First time running shots: `npx playwright install chromium`.
 | `?speed=600` | time-lapse multiplier |
 | `?weather=clear\|partly\|cloudy\|rain` | pin the weather instead of fetching it live |
 
-In dev, `window.__mock.set('tidepool', { attention: 'you', nextAction: '…' })` flips a screen live.
+In dev, `window.__board` is the board store (e.g. `__board.saveProject({ name: 'Tidepool', attention: 'you' }, 'tidepool')` flips a screen live).
 
 ## Interaction
 
-- Click the **Starfall Tactics** monitor to open the **Codex**: a full-screen CRT UI in that screen's style with every project (quest log, Enter/Archives links), clocks for Amsterdam/New York/California/Sydney, today/tomorrow weather, and the Amsterdam schedule (`src/data/schedule.ts`, sample data until a calendar is connected). Deep link: `#codex`.
+- Click the **Starfall Tactics** monitor to open **NIGHT//DESK**, a 90s terminal with the Project Board's full feature set: quests grouped by area (drag to reorder or move between areas), attention filters, search, inspect drawer with GitHub issues/commits/PRs, configure drawer (all fields, colour, archive, delete), scrolls (notes + daily reminder), inbox (capture, promote, remove), vault (unarchive), Claude usage, world clocks, weather, and the Amsterdam schedule. Keyboard: `1-5` views, `/` search, `n` new, `j/k` + `Enter`, `e` edit, `Ctrl/⌘K` command line (`help`, `find`, `look`, `idea`, `note`, `seal`, `go`, `roll`). Deep link: `#codex`.
+- Data: `src/data/board.ts` mirrors the Project Board's `claude db` schema (`projects`, `notes`, `meta/inbox|layout|usage|schedule`). The mock store persists to localStorage; `?fresh` starts from the sample.
 - Click a monitor to zoom in with a details panel (Jump in / Repo). Esc, the ×, or a click outside returns. Deep link: `#<projectId>`.
 - Click the D20 to roll, the viking to bonk, the lucky cat to wave, the desk lamp to switch it, the neon sign to make it buzz.
