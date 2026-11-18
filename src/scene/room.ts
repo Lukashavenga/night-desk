@@ -542,7 +542,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const printH = 0.3;
   const fb = 0.05;
   // Hung on a pair of straight cords from the picture rail; the small black lich frame hangs between them above it.
-  const print = framedArt(paintingUrl, printW, printH, { style: 'gilt', moulding: fb, hangFrom: 2.56 - 1.9, cords: 'pair', relief: 2.2 });
+  const print = framedArt(paintingUrl, printW, printH, { style: 'gilt', moulding: fb, hangFrom: 2.56 - 1.9, cords: 'pair', relief: 1.0 });
   print.name = 'painting_knight';
   print.position.set(0.66, 1.9, wallZ + 0.03);
   g.add(print);
@@ -565,10 +565,14 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const curtains = buildCurtains(win, wallZ);
   g.add(curtains.group);
 
-  // Warm LED strips under the shelf boards; one shared light between them.
-  const shelfLight = new PointLight(palette.shelfGlow, 0.85, 1.9, 2);
-  shelfLight.position.set((rx0 + rx1) / 2 - 0.1, (ROOM.shelfLow + ROOM.shelfHigh) / 2 - 0.05, wallZ + sd - 0.05);
-  g.add(shelfLight);
+  // Warm LED strips under the shelf boards; one shared light for the strip under the upper board, which lights the
+  // lower shelf. A strip only throws light downward, so this is a near-hemispherical spot hung just under the board:
+  // the old omni point light sat in front of the leaning prints (washing them out like screens) and leaked up through
+  // the board onto the upper shelf's props.
+  const shelfLight = new SpotLight(palette.shelfGlow, 1.0, 1.9, 1.5, 0.2, 2);
+  shelfLight.position.set((rx0 + rx1) / 2 - 0.1, ROOM.shelfHigh - ST - 0.025, wallZ + sd - 0.04);
+  shelfLight.target.position.set(shelfLight.position.x, ROOM.shelfLow - 0.4, shelfLight.position.z);
+  g.add(shelfLight, shelfLight.target);
   for (const y of [ROOM.shelfLow, ROOM.shelfHigh]) {
     const strip = new Mesh(new BoxGeometry(rx1 - rx0 - 0.04, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffe090').multiplyScalar(1.15), toneMapped: false }));
     strip.position.set((rx0 + rx1) / 2, y - 0.033, wallZ + sd - 0.04);

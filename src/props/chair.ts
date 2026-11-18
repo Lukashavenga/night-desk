@@ -6,6 +6,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { tuftedLeatherBack } from './companions';
+import { blob } from './contactShadows';
 
 /*
  * Foreground leather chair with a chunky hand-knitted cable throw tossed over its back.
@@ -700,10 +701,30 @@ function clubChairBody(w: number, leather: MeshPhysicalMaterial): Group {
       at(new TorusGeometry(rollR, 0.0045, 6, 40), xc + s * 0.012, armTop, e > 0 ? zFront - 0.02 : zBack);
     }
   }
-  const body = new Mesh(mergeGeometries(parts.map((p) => {
+  const bodyGeo = mergeGeometries(parts.map((p) => {
     for (const k of Object.keys(p.attributes)) if (!['position', 'normal', 'uv'].includes(k)) p.deleteAttribute(k);
     return p;
-  }), false)!, leather);
+  }), false)!;
+  // Box-project the hide so the crackle keeps one scale (~0.35 m per tile) on every panel, instead of one whole
+  // texture stretched over each face of each part.
+  {
+    const pos = bodyGeo.attributes.position;
+    const nrm = bodyGeo.attributes.normal;
+    const uvA = bodyGeo.attributes.uv;
+    const T = 1 / 0.35;
+    for (let i = 0; i < pos.count; i++) {
+      const ax = Math.abs(nrm.getX(i));
+      const ay = Math.abs(nrm.getY(i));
+      const az = Math.abs(nrm.getZ(i));
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      if (ax >= ay && ax >= az) uvA.setXY(i, z * T + 0.31, y * T);
+      else if (ay >= az) uvA.setXY(i, x * T + 0.57, z * T);
+      else uvA.setXY(i, x * T, y * T + 0.13);
+    }
+  }
+  const body = new Mesh(bodyGeo, leather);
   body.castShadow = true;
   body.receiveShadow = true;
   g.add(body);
@@ -717,6 +738,14 @@ function clubChairBody(w: number, leather: MeshPhysicalMaterial): Group {
       f.castShadow = true;
       g.add(f);
     }
+  }
+  // Contact shadow on the floorboards: a wide soft penumbra and a darker core under the plinth, where the 7 cm gap
+  // above the floor sees almost no light.
+  const zMid = (zBack + zFront) / 2;
+  for (const [sw, sd, op] of [[2 * outerX * 1.45, (zFront - zBack) * 1.5, 0.45], [2 * outerX * 1.05, (zFront - zBack) * 1.08, 0.6]] as const) {
+    const b = blob(sw, sd, op);
+    b.position.set(0, FLOOR + 0.0015, zMid);
+    g.add(b);
   }
   return g;
 }
@@ -732,6 +761,12 @@ export function chairWithBlanket(): Group {
   back.leather.clearcoat = 0.22;
   back.leather.clearcoatRoughness = 0.55;
   back.leather.sheen = 0.5;
+  // Grain relief from the crackle itself: hairline cracks sink, the pebbled hide catches the lamp in tiny points
+  // rather than one smooth plastic sweep.
+  back.leather.bumpMap = back.leather.map;
+  back.leather.bumpScale = 2.5;
+  // The crackle's roughness map runs ~0.35-0.6: wet-look. Scaled up, worn hide sits at ~0.55-0.95.
+  back.leather.roughness = 1.6;
   g.add(clubChairBody(w, back.leather));
 
   // ---- Drape -------------------------------------------------------------------------------------------------
