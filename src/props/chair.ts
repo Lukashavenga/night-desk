@@ -26,8 +26,9 @@ const hash = (i: number, j: number) => {
 /** Stitches across and down one texture tile, and the tile's size on the throw (metres). */
 const COLS = 32;
 const ROWS = 40;
-const TILE_W = 0.4;
-const TILE_H = 0.4;
+// Chunky knit: ~20 mm stitches, 15 mm rows (a bulky-weight throw), big enough to read from the hero camera.
+const TILE_W = 0.64;
+const TILE_H = 0.6;
 const YARN = [new Color('#8a1a1e'), new Color('#e6d9c0'), new Color('#3b3836')]; // red, cream, charcoal
 
 /** Fair Isle chart: red ground, peerie dots, charcoal zigzag bands and a row of eight-point stars. */
@@ -55,9 +56,10 @@ function chart(c: number, r: number): number {
   return 0;
 }
 
-let knitCache: { map: CanvasTexture; normal: CanvasTexture } | undefined;
+interface Knit { map: CanvasTexture; normal: CanvasTexture; height: Float32Array; W: number; H: number }
+let knitCache: Knit | undefined;
 
-function knitTextures(): { map: CanvasTexture; normal: CanvasTexture } {
+function knitTextures(): Knit {
   if (knitCache) return knitCache;
   const W = 768;
   const H = 800;
@@ -155,32 +157,50 @@ function knitTextures(): { map: CanvasTexture; normal: CanvasTexture } {
     t.anisotropy = 8;
     return t;
   };
-  knitCache = { map: tex(col, true), normal: tex(nrm, false) };
+  knitCache = { map: tex(col, true), normal: tex(nrm, false), height, W, H };
   return knitCache;
+}
+
+/**
+ * Yarn height (0 in the gaps → ~1 on a stitch leg) at a texture uv, softened a little so the displaced surface
+ * reads as round plump yarn rather than knife-edged ridges. Matches the canvas (flipY) orientation of the maps.
+ */
+function knitRelief(u: number, v: number): number {
+  const { height, W, H } = knitTextures();
+  const x = (u - Math.floor(u)) * W;
+  const y = (1 - (v - Math.floor(v))) * H;
+  const at = (px: number, py: number) => {
+    const x0 = Math.floor(px);
+    const y0 = Math.floor(py);
+    const fx = px - x0;
+    const fy = py - y0;
+    const h = (i: number, j: number) => height[(((j % H) + H) % H) * W + (((i % W) + W) % W)];
+    return (h(x0, y0) * (1 - fx) + h(x0 + 1, y0) * fx) * (1 - fy) + (h(x0, y0 + 1) * (1 - fx) + h(x0 + 1, y0 + 1) * fx) * fy;
+  };
+  const r = 2.5;
+  return (at(x, y) * 2 + at(x - r, y) + at(x + r, y) + at(x, y - r) + at(x, y + r)) / 6;
 }
 
 /**
  * Thickens a grid surface into a slab: top, bottom (offset along -normal by `thick(i)`) and a rolled rim whose
  * normals blend from top to bottom, so hems read as soft, round knitted edges.
  */
-function solidify(top: PlaneGeometry, nx: number, ny: number, thick: (i: number) => number): BufferGeometry {
+function solidify(top: PlaneGeometry, nx: number, ny: number, thick: (i: number) => number, relief: (i: number) => number = () => 0): BufferGeometry {
   top.computeVertexNormals();
   const p = top.attributes.position;
   const n = top.attributes.normal;
   const uv = top.attributes.uv;
   const N = p.count;
   const pos = new Float32Array(N * 6);
-  const nor = new Float32Array(N * 6);
   const uvs = new Float32Array(N * 4);
   for (let i = 0; i < N; i++) {
     const t = thick(i);
+    const lift = relief(i);
     for (let k = 0; k < 3; k++) {
       const pv = p.array[i * 3 + k];
       const nv = n.array[i * 3 + k];
-      pos[i * 3 + k] = pv;
-      nor[i * 3 + k] = nv;
+      pos[i * 3 + k] = pv + nv * lift;
       pos[(N + i) * 3 + k] = pv - nv * t;
-      nor[(N + i) * 3 + k] = -nv;
     }
     uvs.set([uv.getX(i), uv.getY(i)], i * 2);
     uvs.set([uv.getX(i) + 0.013, uv.getY(i) + 0.021], (N + i) * 2);
@@ -217,9 +237,11 @@ function solidify(top: PlaneGeometry, nx: number, ny: number, thick: (i: number)
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(pos, 3));
-  g.setAttribute('normal', new BufferAttribute(nor, 3));
   g.setAttribute('uv', new BufferAttribute(uvs, 2));
   g.setIndex(idx);
+  // Shade from the displaced surface: stitch ridges catch light on their own, and the rim normals blend the
+  // top into the underside so hems read as soft rolled edges.
+  g.computeVertexNormals();
   return g;
 }
 
@@ -246,8 +268,10 @@ export function chairWithBlanket(): Group {
   const R = d / 2 + 0.02;
   const arc = Math.PI * R;
   const L = frontDrop + arc + backDrop;
-  const nx = 44;
-  const ns = 96;
+  // About six vertices per stitch across and three per row, so the knit is real geometry (bumpy silhouette,
+  // ridges that self-shade) rather than only a normal map.
+  const nx = Math.round(bw / (TILE_W / COLS)) * 6;
+  const ns = Math.round(L / (TILE_H / ROWS)) * 3;
   const geo = new PlaneGeometry(bw, L, nx, ns);
   const p = geo.attributes.position;
   const uv = geo.attributes.uv;
@@ -277,13 +301,15 @@ export function chairWithBlanket(): Group {
     const xn = x / (bw / 2);
     // Weighted folds: taut over the top, deepening toward the hems; two scales of soft vertical folds.
     const hw = hang ** 1.3;
-    const fold = Math.sin(x * 19 + ph[0] + hang * 0.7) * 0.03 + Math.sin(x * 38 + ph[1] - hang * 1.3) * 0.011 + Math.sin(x * 83 + ph[2]) * 0.003;
+    // A heavy knit falls in a few deep, rounded folds rather than many small ripples.
+    const fold = Math.sin(x * 15 + ph[0] + hang * 0.9) * 0.038 + Math.sin(x * 26 + ph[3] + hang * 0.5) * 0.02 + Math.sin(x * 47 + ph[1] - hang * 1.6) * 0.008 + Math.sin(x * 90 + ph[2]) * 0.002;
     const out = Math.sign(z || 1);
-    z += out * (fold * hw + 0.004 * hw);
-    // The loose sides fall away round the chair back and the hem corners sag under their own weight.
+    z += out * (fold * hw + 0.006 * hw);
+    // The loose sides fall away round the chair back, the hem corners sag under their own weight, and the throw
+    // hangs a little askew (its far corner lower), as if tossed over the chair.
     z -= (x / (w / 2)) ** 2 * 0.06;
-    y -= xn * xn * 0.03 * hw + Math.sin(x * 19 + ph[0]) * 0.012 * hw;
-    const flare = 1 + hw * 0.1;
+    y -= xn * xn * 0.035 * hw + Math.sin(x * 15 + ph[0]) * 0.016 * hw + (xn + 1) * 0.03 * hw;
+    const flare = 1 + hw * 0.12;
     p.setXYZ(i, x * flare, y, z);
   }
   const g1 = nx + 1;
@@ -291,7 +317,7 @@ export function chairWithBlanket(): Group {
   const blanketMat = new MeshPhysicalMaterial({
     map: knit.map,
     normalMap: knit.normal,
-    normalScale: new Vector2(1.3, 1.3),
+    normalScale: new Vector2(1.5, 1.5),
     roughness: 0.92,
     sheen: 1,
     sheenRoughness: 0.5,
@@ -299,17 +325,24 @@ export function chairWithBlanket(): Group {
     specularIntensity: 0.25,
     side: DoubleSide,
   });
-  // Thicker, rolled hems and selvedges; a chunky 9 mm body.
-  const slab = solidify(geo, nx, ns, (i) => {
+  // A plump 14 mm body with thicker, rolled hems and selvedges; the face is displaced by the stitch height field
+  // (about 5 mm of yarn relief), easing off right at the edges so the hem roll stays clean.
+  const edgeOf = (i: number) => {
     const ix = i % g1;
     const iy = Math.floor(i / g1);
-    const edge = Math.min(ix, nx - ix, iy, ns - iy);
-    return 0.009 + 0.006 * Math.max(0, 1 - edge / 2);
-  });
+    return Math.min(ix / 6, (nx - ix) / 6, iy / 3, (ns - iy) / 3); // in stitches
+  };
+  const slab = solidify(
+    geo, nx, ns,
+    (i) => 0.014 + 0.012 * Math.max(0, 1 - edgeOf(i) / 1.2),
+    (i) => (knitRelief(uv.getX(i), uv.getY(i)) - 0.35) * 0.0055 * Math.min(1, edgeOf(i) / 0.8),
+  );
   const blanket = new Mesh(slab, blanketMat);
-  blanket.castShadow = true;
+  // No shadow casting: at the front of the room it shades nothing in shot, and the dense knit mesh would be
+  // drawn into every shadow map (six times for the lamp's cube map).
+  blanket.castShadow = false;
   blanket.receiveShadow = true;
-  blanket.position.set(0.08, 0, 0.02);
+  blanket.position.set(0.12, 0, 0.02);
   blanket.rotation.y = 0.05;
   g.add(blanket);
 
@@ -355,7 +388,7 @@ export function chairWithBlanket(): Group {
     mergeGeometries(tassels.map((t) => (t.index ? t.toNonIndexed() : t)), false)!,
     new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.95, sheen: 1, sheenRoughness: 0.45, sheenColor: new Color('#c49a88'), side: DoubleSide }),
   );
-  fringe.castShadow = true;
+  fringe.castShadow = false;
   fringe.position.copy(blanket.position);
   fringe.rotation.copy(blanket.rotation);
   g.add(fringe);
