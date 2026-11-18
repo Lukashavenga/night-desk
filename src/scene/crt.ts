@@ -5,7 +5,6 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { crtDims, type CrtModel, type CrtVariant } from './layout';
-import { blob } from '../props/contactShadows';
 import { palette } from './palette';
 import { crtInternals, grapeCase, translucentCaseMesh } from './crtInternals';
 
@@ -14,7 +13,7 @@ const BASE: Record<CrtVariant, { color: string; rough: number; coat: number }> =
   putty: { color: palette.crtPutty, rough: 0.55, coat: 0.1 },
   grey: { color: palette.crtGrey, rough: 0.44, coat: 0.18 },
   slate: { color: palette.crtSlate, rough: 0.46, coat: 0.18 },
-  violet: { color: palette.crtViolet, rough: 0.2, coat: 1 },
+  violet: { color: palette.crtViolet, rough: 0.32, coat: 1 },
   black: { color: '#1b1a1d', rough: 0.36, coat: 0.35 },
 };
 
@@ -67,8 +66,8 @@ function remapUv(geo: BufferGeometry, rects: Rect[]): void {
 
 interface WearLook { yellow: number; fade: number; dark: boolean; grain: number }
 const LOOK: Record<CrtVariant, WearLook> = {
-  beige: { yellow: 1, fade: 0, dark: false, grain: 1 },
-  putty: { yellow: 0.8, fade: 0, dark: false, grain: 1 },
+  beige: { yellow: 1.3, fade: 0, dark: false, grain: 1 },
+  putty: { yellow: 1.0, fade: 0, dark: false, grain: 1 },
   grey: { yellow: 0.12, fade: 0.55, dark: true, grain: 0.9 },
   slate: { yellow: 0, fade: 0.6, dark: true, grain: 0.8 },
   violet: { yellow: 0, fade: 0.35, dark: true, grain: 0.25 },
@@ -487,12 +486,17 @@ function dust(p: Painter, fw: number, fh: number, amount: number): void {
     const ny = dx / len;
     for (let f = 0, n = 2 + Math.floor(rnd() * 2); f < n; f++) {
       const o = (f - (n - 1) / 2) * 0.017;
-      d.strokeStyle = `rgba(0,0,0,${0.55 + rnd() * 0.3})`;
-      d.lineWidth = 0.008 + rnd() * 0.004;
-      d.beginPath();
-      d.moveTo(x + nx * o, y + ny * o);
-      d.quadraticCurveTo(x + dx / 2 + nx * (o + bend), y + dy / 2 + ny * (o + bend), x + dx + nx * o * 1.1, y + dy + ny * o * 1.1);
-      d.stroke();
+      const w = 0.008 + rnd() * 0.004;
+      const wipe = 0.3 + rnd() * 0.2;
+      // Feathered: a fingertip pushes the dust aside unevenly and leaves a soft edge, not a cut.
+      for (let k = 0; k < 4; k++) {
+        d.strokeStyle = `rgba(0,0,0,${wipe / 2.2})`;
+        d.lineWidth = w * (1.25 - k * 0.2);
+        d.beginPath();
+        d.moveTo(x + nx * o, y + ny * o);
+        d.quadraticCurveTo(x + dx / 2 + nx * (o + bend), y + dy / 2 + ny * (o + bend), x + dx * (1 - k * 0.06) + nx * o * 1.1, y + dy * (1 - k * 0.06) + ny * o * 1.1);
+        d.stroke();
+      }
     }
   }
   d.globalCompositeOperation = 'source-over';
@@ -589,15 +593,28 @@ function paintCaseWear(variant: CrtVariant, seed: number, front: FrontInfo, side
   const rv = Math.round(b.rough * 255);
   r.fillStyle = `rgb(${rv},${rv},${rv})`;
   r.fillRect(0, 0, ATLAS, ATLAS);
-  // Height: the fine stipple of moulded plastic.
-  const hd = h.createImageData(ATLAS, ATLAS);
-  const amp = 12 * look.grain;
-  for (let i = 0; i < ATLAS * ATLAS; i++) {
-    const v = 128 + (rnd() - 0.5) * amp;
-    hd.data[i * 4] = hd.data[i * 4 + 1] = hd.data[i * 4 + 2] = v;
-    hd.data[i * 4 + 3] = 255;
+  // Height: moulded-plastic orange peel. Per-texel white noise turned into a crumpled, leathery
+  // sheen on the rounded edges; real case texture is soft ~1 mm bumps with a faint fine grain.
+  {
+    const hd = h.createImageData(ATLAS, ATLAS);
+    const amp = 22 * look.grain;
+    for (let i = 0; i < ATLAS * ATLAS; i++) {
+      const v = 128 + (rnd() - 0.5) * amp;
+      hd.data[i * 4] = hd.data[i * 4 + 1] = hd.data[i * 4 + 2] = v;
+      hd.data[i * 4 + 3] = 255;
+    }
+    const tmp = canvas2d(ATLAS);
+    tmp.putImageData(hd, 0, 0);
+    h.filter = `blur(${(0.8 * ATLAS) / 1024}px)`; // ~1 mm per texel on the front face
+    h.drawImage(tmp.canvas, 0, 0);
+    h.filter = 'none';
+    const fine = h.getImageData(0, 0, ATLAS, ATLAS);
+    for (let i = 0; i < ATLAS * ATLAS; i++) {
+      const v = fine.data[i * 4] + (rnd() - 0.5) * 3 * look.grain;
+      fine.data[i * 4] = fine.data[i * 4 + 1] = fine.data[i * 4 + 2] = v;
+    }
+    h.putImageData(fine, 0, 0);
   }
-  h.putImageData(hd, 0, 0);
   // Low-frequency mottling + roughness variation across the whole atlas.
   for (let i = 0; i < 140; i++) {
     const x = rnd() * ATLAS;
@@ -644,7 +661,8 @@ function paintCaseWear(variant: CrtVariant, seed: number, front: FrontInfo, side
     scuffs(p, caseW, caseH, 2 + Math.floor(rnd() * 2), [0, caseH - 0.03, caseW, 0.03]);
     scuffs(p, caseW, caseH, 2 + Math.floor(rnd() * 3));
     scratches(p, caseW, caseH, 4 + Math.floor(rnd() * 7));
-    edgeChips(p, caseW, caseH, 10 + Math.floor(rnd() * 10), 1.3);
+    // Light plastics show their knocks more: more and slightly bigger stress-whitened chips.
+    edgeChips(p, caseW, caseH, look.dark ? 10 + Math.floor(rnd() * 10) : 18 + Math.floor(rnd() * 10), look.dark ? 1.3 : 1.5);
     for (const t of front.touches) fingerprints(p, t.x, t.y, t.r);
     if (front.residue && front.residueSpot) {
       const [x0, x1, y0, y1] = front.residueSpot;
@@ -752,8 +770,36 @@ function bezelMaterial(seed: number, ow: number, oh: number, sw: number, sh: num
     const s = 0.0002 + rnd() * 0.0006;
     p.a.fillRect(rnd() * ow, hy + sh + rnd() * hy * 0.7, s, s);
   }
-  scuffs(p, ow, oh, 3);
-  scratches(p, ow, oh, 3);
+  // Wear only where the bezel is (most of the canvas is the tube hole), and running along the
+  // band: a long scratch straight across a 2 cm band reads as a mould seam, not wear.
+  const band = (): [number, number, number] => {
+    const side = Math.floor(rnd() * 4);
+    if (side < 2) return [rnd() * ow, side ? oh - rnd() * hy : rnd() * hy, (rnd() - 0.5) * 0.5];
+    return [side === 2 ? rnd() * hx : ow - rnd() * hx, rnd() * oh, Math.PI / 2 + (rnd() - 0.5) * 0.5];
+  };
+  for (let i = 0; i < 3; i++) {
+    const [x, y] = band();
+    scuffs(p, ow, oh, 1, [x - 0.01, y - 0.004, 0.02, 0.008]);
+  }
+  for (let i = 0; i < 4; i++) {
+    const [x, y, ang] = band();
+    const len = 0.008 + rnd() * 0.03;
+    const dx = Math.cos(ang) * len / 2;
+    const dy = Math.sin(ang) * len / 2;
+    const w = 0.0003 + rnd() * 0.0004;
+    for (const [c, style, lw] of [[p.a, `rgba(205,198,186,${0.16 + rnd() * 0.16})`, w], [p.h, 'rgba(0,0,0,0.45)', w], [p.r, 'rgba(255,255,255,0.3)', w * 1.5]] as const) {
+      c.strokeStyle = style;
+      c.lineWidth = lw;
+      c.beginPath();
+      c.moveTo(x - dx, y - dy);
+      c.quadraticCurveTo(x + dy * 0.2, y - dx * 0.2, x + dx, y + dy);
+      c.stroke();
+    }
+  }
+  // The lip by the glass gets wiped: a touch glossier than the rest of the moulding.
+  p.r.strokeStyle = 'rgba(0,0,0,0.18)';
+  p.r.lineWidth = Math.min(hx, hy) * 0.35;
+  p.r.strokeRect(hx, hy, sw, sh);
   edgeChips(p, ow, oh, 4, 0.8);
   if (crackCorner) {
     const sx = crackCorner[1] === 'l' ? -1 : 1;
@@ -783,10 +829,7 @@ function bezelMaterial(seed: number, ow: number, oh: number, sw: number, sh: num
 
 function caseMaterial(variant: CrtVariant): MeshPhysicalMaterial {
   const b = BASE[variant];
-  const m = new MeshPhysicalMaterial({ color: '#ffffff', roughness: 1, clearcoat: b.coat, clearcoatRoughness: 1 });
-  // The violet set is translucent 90s grape plastic with its works visible inside.
-  if (variant === 'violet') grapeCase(m);
-  return m;
+  return new MeshPhysicalMaterial({ color: '#ffffff', roughness: 1, clearcoat: b.coat, clearcoatRoughness: 1 });
 }
 
 const ventMat = new MeshStandardMaterial({ color: '#0b0a09', roughness: 0.9 });
@@ -796,6 +839,37 @@ const glassMat = new MeshPhysicalMaterial({
   color: '#000000', roughness: 0.07, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.6,
   transparent: true, depthWrite: false, blending: AdditiveBlending,
 });
+/**
+ * Tube glass: reflects the room (image-based light) but turns the tiny hot specular dots from
+ * point lights down to a faint sheen, and the reflection falls off into the bezel recess where
+ * the glass sees mostly the black lip instead of the room.
+ */
+function tubeGlass(): MeshPhysicalMaterial {
+  const m = glassMat.clone();
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+varying vec2 vGlassUv;`)
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+vGlassUv = uv;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec2 vGlassUv;`)
+      .replace(
+        'vec3 totalSpecular = reflectedLight.directSpecular + reflectedLight.indirectSpecular;',
+        `vec2 gEdge = min(vGlassUv, 1.0 - vGlassUv);
+        float recess = smoothstep(0.0, 0.07, min(gEdge.x * 1.33, gEdge.y));
+        vec3 totalSpecular = reflectedLight.directSpecular * 0.03 + reflectedLight.indirectSpecular * recess;`,
+      )
+      .replace(
+        '( clearcoatSpecularDirect + clearcoatSpecularIndirect ) * material.clearcoat',
+        '( clearcoatSpecularDirect * 0.03 + clearcoatSpecularIndirect * recess ) * material.clearcoat',
+      );
+  };
+  m.customProgramCacheKey = () => 'tube-glass';
+  return m;
+}
+
 let stickyMat: MeshStandardMaterial | undefined;
 
 function stickyMaterial(): MeshStandardMaterial {
@@ -889,30 +963,84 @@ function grilleMaterial(): MeshStandardMaterial {
   return new MeshStandardMaterial({ map: t, roughness: 0.8 });
 }
 
-/** Engraved name plate on the chin. */
+/**
+ * Engraved brass name plate for the chin: brushed, slightly tarnished brass with a bevelled rim,
+ * two screws and the channel name cut in pixel type (Silkscreen, loaded before the wall is built),
+ * the cut filled dark with a bright lower lip. Being metal, it picks up the tube's own glow.
+ */
 export function plateTexture(name: string): CanvasTexture {
+  const W = 512;
+  const H = 96;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 96;
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d')!;
-  const g = ctx.createLinearGradient(0, 0, 0, 96);
-  g.addColorStop(0, '#e6dfcc');
-  g.addColorStop(1, '#bfb69f');
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#e9cf8e');
+  g.addColorStop(0.45, '#c9a45c');
+  g.addColorStop(1, '#9c7838');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 512, 96);
-  ctx.strokeStyle = '#5d5546';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(4, 4, 504, 88);
-  ctx.fillStyle = '#211d17';
-  ctx.font = 'bold 50px "Segoe UI", Arial, sans-serif';
+  ctx.fillRect(0, 0, W, H);
+  // Brushing and tarnish.
+  const rnd = mulberry(name.length * 131 + name.charCodeAt(0));
+  for (let i = 0; i < 260; i++) {
+    ctx.fillStyle = `rgba(${rnd() < 0.5 ? '255,240,200' : '80,56,20'},${0.04 + rnd() * 0.06})`;
+    ctx.fillRect(rnd() * W, rnd() * H, 20 + rnd() * 120, 1);
+  }
+  for (let i = 0; i < 6; i++) blot(ctx, rnd() * W, rnd() * H, 12 + rnd() * 30, 'rgba(70,58,30,0.22)', 'multiply');
+  // Bevelled rim.
+  ctx.strokeStyle = 'rgba(255,244,210,0.75)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(3, 3, W - 6, H - 6);
+  ctx.strokeStyle = 'rgba(60,40,12,0.8)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(7, 7, W - 14, H - 14);
+  // Screws.
+  for (const x of [22, W - 22]) {
+    const sg = ctx.createRadialGradient(x - 2, H / 2 - 2, 1, x, H / 2, 9);
+    sg.addColorStop(0, '#f2e2b0');
+    sg.addColorStop(1, '#6d5326');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(x, H / 2, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(40,26,8,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 6, H / 2 + 2);
+    ctx.lineTo(x + 6, H / 2 - 2);
+    ctx.stroke();
+  }
+  // Engraving: bright lower lip, then the dark-filled cut.
+  const text = name.toUpperCase();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(name.toUpperCase(), 256, 52, 470);
+  let px = 44;
+  ctx.font = `${px}px Silkscreen, VT323, monospace`;
+  while (px > 18 && ctx.measureText(text).width > W - 90) ctx.font = `${(px -= 2)}px Silkscreen, VT323, monospace`;
+  ctx.fillStyle = 'rgba(255,246,214,0.7)';
+  ctx.fillText(text, W / 2, H / 2 + 3);
+  ctx.fillStyle = '#2a1c0a';
+  ctx.fillText(text, W / 2, H / 2 + 1);
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
 }
+
+/**
+ * Extrude UVs as a straight front projection (x, y), for the bevel and walls too. The default
+ * generator maps side walls to (x or y, 1 - z), which for a shallow bezel lands far outside the
+ * wear texture and smears its edge row into streaks across the lip.
+ */
+const planarUv = {
+  generateTopUV(_g: ExtrudeGeometry, v: number[], a: number, b: number, c: number): Vector2[] {
+    return [a, b, c].map((i) => new Vector2(v[i * 3], v[i * 3 + 1]));
+  },
+  generateSideWallUV(_g: ExtrudeGeometry, v: number[], a: number, b: number, c: number, d: number): Vector2[] {
+    return [a, b, c, d].map((i) => new Vector2(v[i * 3], v[i * 3 + 1]));
+  },
+};
 
 function roundedRect(s: Shape, x: number, y: number, w: number, h: number, r: number): Shape {
   s.moveTo(x + r, y);
@@ -925,6 +1053,57 @@ function roundedRect(s: Shape, x: number, y: number, w: number, h: number, r: nu
   s.lineTo(x, y + r);
   s.quadraticCurveTo(x, y, x + r, y);
   return s;
+}
+
+/**
+ * Contact shadow shaped like the set's real footprint: the full-width front shell, then the rear
+ * housing narrowing toward the back. Dark right at the edge, gone within ~2.5 cm, with a faint
+ * wider skirt: a box sitting on wood, not a fuzzy oval. Distances are true metres on both axes.
+ */
+function footprintShadow(caseW: number, shellD: number, housW: number, taperX: number, depth: number): Mesh {
+  const pad = 0.05;
+  const W = caseW + pad * 2;
+  const D = depth + pad * 2;
+  const res = 256;
+  const rw = res;
+  const rh = Math.max(32, Math.round((res * D) / W));
+  const c = document.createElement('canvas');
+  c.width = rw;
+  c.height = rh;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(rw, rh);
+  // Signed distance (approx.) to the union of the shell rectangle and the tapered housing.
+  const sdBox = (x: number, z: number, hx: number, z0: number, z1: number) => {
+    const dx = Math.abs(x) - hx;
+    const dz = Math.max(z0 - z, z - z1);
+    return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0);
+  };
+  const hd = depth - shellD;
+  for (let j = 0; j < rh; j++) {
+    for (let i = 0; i < rw; i++) {
+      const x = ((i + 0.5) / rw) * W - W / 2;
+      const z = (1 - (j + 0.5) / rh) * D - pad; // canvas top = the back (flipY); 0 = front face
+      const dShell = sdBox(x, z, caseW / 2, 0, shellD);
+      const t = Math.min(1, Math.max(0, (z - shellD) / hd));
+      const dHous = sdBox(x, z, (housW / 2) * (1 - (1 - taperX) * t), shellD, depth);
+      const dist = Math.max(0, Math.min(dShell, dHous));
+      const near = Math.max(0, 1 - dist / 0.025) ** 2.4;
+      const skirt = Math.max(0, 1 - dist / 0.05) ** 2;
+      const a = Math.min(1, near * 0.82 + skirt * 0.18);
+      const k = (j * rw + i) * 4;
+      img.data[k] = img.data[k + 1] = img.data[k + 2] = Math.round(a * 255); // alphaMap reads green
+      img.data[k + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new CanvasTexture(c);
+  const geo = new PlaneGeometry(W, D);
+  geo.rotateX(-Math.PI / 2);
+  const m = new Mesh(geo, new MeshBasicMaterial({ color: '#000000', alphaMap: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  m.position.set(0, 0.0015, -depth / 2);
+  m.renderOrder = 1;
+  m.name = 'contact_shadow';
+  return m;
 }
 
 /** Pillow-shaped tube face: a plane bulged toward the viewer. */
@@ -962,8 +1141,8 @@ export interface CrtBuild {
   glass: Mesh;
   sticky: Mesh;
   plate: Mesh<PlaneGeometry, MeshStandardMaterial>;
-  powerLed: Mesh<BoxGeometry, MeshBasicMaterial>;
-  hddLed: Mesh<BoxGeometry, MeshBasicMaterial>;
+  powerLed: Mesh<BufferGeometry, MeshBasicMaterial>;
+  hddLed: Mesh<BufferGeometry, MeshBasicMaterial>;
   caseHeight: number;
   caseDepth: number;
 }
@@ -1001,9 +1180,10 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   housing.position.set(0, 0.002, -shellD + 0.001);
   g.add(shell, housing);
   if (variant === 'violet') {
+    // Translucent 90s grape plastic with its works visible inside (see crtInternals.ts).
     translucentCaseMesh(housing);
     translucentCaseMesh(shell);
-    g.add(crtInternals({ caseW, caseH, depth, shellD, sw, sh, sx, chin }));
+    grapeCase(mat, g, [shell, housing], crtInternals({ caseW, caseH, depth, shellD, sw, sh, sx, chin }));
   }
 
   // Vent slots on top of the housing.
@@ -1024,7 +1204,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   outer.holes.push(roundedRect(new Shape(), -sw / 2, -sh / 2, sw, sh, sw * 0.07));
   // Seeded wear: one set has a cracked bezel corner, a few carry sticker residue.
   const crackCorner: FrontInfo['crackCorner'] = seed === 4 ? 'tl' : undefined;
-  const bezel = new Mesh(new ExtrudeGeometry(outer, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.004, bevelSegments: 3, curveSegments: 10 }), bezelMaterial(seed, ow, oh, sw, sh, crackCorner));
+  const bezel = new Mesh(new ExtrudeGeometry(outer, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.004, bevelSegments: 3, curveSegments: 10, UVGenerator: planarUv }), bezelMaterial(seed, ow, oh, sw, sh, crackCorner));
   bezel.position.set(sx, chin + sh / 2, 0);
   bezel.receiveShadow = true;
 
@@ -1032,17 +1212,30 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   const screen = new Mesh(tube);
   screen.position.set(sx, chin + sh / 2, 0.0012);
   screen.name = `screen_${id}`;
-  const glass = new Mesh(tube, glassMat.clone());
+  const glass = new Mesh(tube, tubeGlass());
   glass.position.set(sx, chin + sh / 2, 0.0024);
   glass.renderOrder = 2;
   g.add(bezel, screen, glass);
 
   // Chin details per model.
-  const plate = new Mesh(new PlaneGeometry(sw * 0.4, sw * 0.08), new MeshStandardMaterial({ roughness: 0.35, metalness: 0.25 }));
+  // Brass name plate (its texture is set per channel by the wall), on a thin darker backing so it
+  // stands proud of the plastic.
+  const plate = new Mesh(new PlaneGeometry(sw * 0.4, sw * 0.08), new MeshStandardMaterial({ roughness: 0.42, metalness: 0.45, envMapIntensity: 0.9 }));
   plate.name = `plate_${id}`;
-  const ledGeo = new BoxGeometry(0.008, 0.004, 0.003);
+  {
+    const back = new Mesh(new BoxGeometry(sw * 0.4 + 0.002, sw * 0.08 + 0.002, 0.0018), new MeshStandardMaterial({ color: '#4a3814', roughness: 0.5, metalness: 0.6 }));
+    back.position.z = -0.0012;
+    plate.add(back);
+  }
+  // Indicator LEDs: a rounded lens standing a hair proud of a dark collar set into the plastic.
+  const ledGeo = new RoundedBoxGeometry(0.0096, 0.0046, 0.0032, 2, 0.0016);
   const powerLed = new Mesh(ledGeo, new MeshBasicMaterial({ color: '#40ff70', toneMapped: false }));
   const hddLed = new Mesh(ledGeo, new MeshBasicMaterial({ color: '#ffa020', toneMapped: false }));
+  for (const led of [powerLed, hddLed]) {
+    const collar = new Mesh(new RoundedBoxGeometry(0.0126, 0.0076, 0.002, 2, 0.0018), ventMat);
+    collar.position.z = -0.0011;
+    led.add(collar);
+  }
   const touches: { x: number; y: number; r: number }[] = [];
   let sideVents: SideInfo['sideVents'];
   const knob = (x: number, y: number, rad: number) => {
@@ -1064,24 +1257,28 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       knob(px, chin + sh * 0.95, panelW * 0.22);
       knob(px, chin + sh * 0.95 - panelW * 0.55, panelW * 0.17);
       touches.push({ x: px, y: chin * 0.5, r: panelW * 0.3 });
-      for (let i = 0; i < 4; i++) {
+      // Three channel buttons, then the indicator LEDs in the fourth slot (power over standby).
+      for (let i = 0; i < 3; i++) {
         const b = new Mesh(new BoxGeometry(panelW * 0.14, chin * 0.22, 0.006), knobMat);
         b.position.set(px - panelW * 0.3 + i * panelW * 0.2, chin * 0.5, 0.003);
         g.add(b);
       }
-      plate.position.set(sx, chin * 0.5, 0.0015);
-      powerLed.position.set(caseW / 2 - 0.02, chin * 0.5, 0.0015);
-      hddLed.position.set(caseW / 2 - 0.035, chin * 0.5, 0.0015);
+      plate.position.set(sx, chin * 0.5, 0.0026);
+      powerLed.position.set(px + panelW * 0.3, chin * 0.5 + 0.0045, 0.0015);
+      hddLed.position.set(px + panelW * 0.3, chin * 0.5 - 0.0045, 0.0015);
       break;
     }
     case 'portable': {
-      // Carry handle on top and a speaker grille under the screen.
-      const handle = shadowed(new Mesh(new TorusGeometry(caseW * 0.3, 0.008, 10, 28, Math.PI), new MeshStandardMaterial({ color: '#1c1a18', roughness: 0.5 })));
-      handle.position.set(0, caseH - 0.002, -shellD * 0.5);
+      // Carry handle pivoting on the case sides, folded back and down onto the housing (the set
+      // carries the plank, so an upright handle would punch through it), and a speaker grille.
+      const pivotY = caseH - 0.024;
+      const handle = shadowed(new Mesh(new TorusGeometry(caseW / 2 + 0.005, 0.0065, 10, 36, Math.PI), new MeshStandardMaterial({ color: '#1c1a18', roughness: 0.5 })));
+      handle.position.set(0, pivotY, -shellD * 0.5);
+      handle.rotation.x = -(Math.PI / 2 + 0.3);
       g.add(handle);
       for (const side of [-1, 1]) {
-        const lug = new Mesh(new BoxGeometry(0.018, 0.02, 0.026), knobMat);
-        lug.position.set(side * caseW * 0.3, caseH + 0.004, -shellD * 0.5);
+        const lug = new Mesh(new CylinderGeometry(0.011, 0.011, 0.007, 20).rotateZ(Math.PI / 2), knobMat);
+        lug.position.set(side * (caseW / 2 + 0.0035), pivotY, -shellD * 0.5);
         g.add(lug);
       }
       const grille = new Mesh(new PlaneGeometry(sw * 0.44, chin * 0.55), grilleMaterial());
@@ -1091,7 +1288,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       g.add(grille);
       knob(sw * 0.22, chin * 0.5, chin * 0.14);
       knob(sw * 0.36, chin * 0.5, chin * 0.11);
-      plate.position.set(-sw * 0.22, chin * 0.88, 0.0015);
+      plate.position.set(-sw * 0.22, chin * 0.8, 0.0026);
       plate.scale.setScalar(0.7);
       powerLed.position.set(sw * 0.46, chin * 0.6, 0.0015);
       hddLed.position.set(sw * 0.46, chin * 0.4, 0.0015);
@@ -1105,7 +1302,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       eject.position.set(sw * 0.44, chin * 0.42, 0.003);
       touches.push({ x: sw * 0.44, y: chin * 0.42, r: chin * 0.08 }, { x: sw * 0.18, y: chin * 0.42, r: sw * 0.1 });
       g.add(slot, eject);
-      plate.position.set(-sw * 0.24, chin * 0.42, 0.0015);
+      plate.position.set(-sw * 0.24, chin * 0.42, 0.0026);
       plate.scale.setScalar(0.72);
       powerLed.position.set(sw * 0.44, chin * 0.72, 0.0015);
       hddLed.position.set(sw * 0.36, chin * 0.72, 0.0015);
@@ -1127,7 +1324,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
         grille.position.set(side * sw * 0.38, chin * 0.45, 0.0015);
         g.add(grille);
       }
-      plate.position.set(0, chin * 0.45, 0.0015);
+      plate.position.set(0, chin * 0.45, 0.0026);
       plate.scale.setScalar(0.65);
       powerLed.position.set(sw * 0.17, chin * 0.45, 0.0015);
       hddLed.position.set(sw * 0.2, chin * 0.45, 0.0015);
@@ -1135,7 +1332,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       break;
     }
     default: {
-      plate.position.set(-sw * 0.06, chin * 0.46, 0.0015);
+      plate.position.set(-sw * 0.06, chin * 0.46, 0.0026);
       knob(sw * 0.28, chin * 0.46, chin * 0.11);
       knob(sw * 0.36, chin * 0.46, chin * 0.11);
       powerLed.position.set(sw * 0.45, chin * 0.56, 0.0015);
@@ -1202,9 +1399,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   sticky.castShadow = true;
   g.add(sticky);
 
-  const contact = blob(caseW * 1.2, depth * 1.15, 0.6);
-  contact.position.set(0, 0.0015, -depth / 2);
-  g.add(contact);
+  g.add(footprintShadow(caseW, shellD, caseW * 0.92, taper[0], depth));
 
   return { group: g, screen, glass, sticky, plate, powerLed, hddLed, caseHeight: caseH, caseDepth: depth };
 }
