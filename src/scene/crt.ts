@@ -1001,8 +1001,8 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   housing.position.set(0, 0.002, -shellD + 0.001);
   g.add(shell, housing);
   if (variant === 'violet') {
-    translucentCaseMesh(housing, -3);
-    translucentCaseMesh(shell, -2);
+    translucentCaseMesh(housing);
+    translucentCaseMesh(shell);
     g.add(crtInternals({ caseW, caseH, depth, shellD, sw, sh, sx, chin }));
   }
 
