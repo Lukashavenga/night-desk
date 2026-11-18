@@ -7,6 +7,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { crtDims, type CrtModel, type CrtVariant } from './layout';
 import { blob } from '../props/contactShadows';
 import { palette } from './palette';
+import { crtInternals, grapeCase, translucentCaseMesh } from './crtInternals';
 
 const BASE: Record<CrtVariant, { color: string; rough: number; coat: number }> = {
   beige: { color: palette.crtBeige, rough: 0.5, coat: 0.12 },
@@ -783,12 +784,8 @@ function bezelMaterial(seed: number, ow: number, oh: number, sw: number, sh: num
 function caseMaterial(variant: CrtVariant): MeshPhysicalMaterial {
   const b = BASE[variant];
   const m = new MeshPhysicalMaterial({ color: '#ffffff', roughness: 1, clearcoat: b.coat, clearcoatRoughness: 1 });
-  if (variant === 'violet') {
-    m.sheen = 0.6;
-    m.sheenColor.set('#d0a0ff');
-    m.emissive.set(palette.crtViolet);
-    m.emissiveIntensity = 0.1;
-  }
+  // The violet set is translucent 90s grape plastic with its works visible inside.
+  if (variant === 'violet') grapeCase(m);
   return m;
 }
 
@@ -1003,6 +1000,11 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   const housing = shadowed(new Mesh(housGeo, mat));
   housing.position.set(0, 0.002, -shellD + 0.001);
   g.add(shell, housing);
+  if (variant === 'violet') {
+    translucentCaseMesh(shell);
+    translucentCaseMesh(housing);
+    g.add(crtInternals({ caseW, caseH, depth, shellD, sw, sh, sx, chin }));
+  }
 
   // Vent slots on top of the housing.
   const topVents: SideInfo['topVents'] = [];

@@ -663,61 +663,7 @@ export function buildSetDressing(fx: FloatText): SetDressing {
 // ---------------------------------------------------------------------------
 // Little things on top of the CRT wall
 
-function hornGeo(side: 1 | -1, s: number): TubeGeometry {
-  const curve = new CatmullRomCurve3([new Vector3(0, 0, 0), new Vector3(side * 0.6 * s, 0.3 * s, 0), new Vector3(side * 0.9 * s, 0.95 * s, 0), new Vector3(side * 0.75 * s, 1.4 * s, 0)]);
-  const segs = 20;
-  const radial = 10;
-  const geo = new TubeGeometry(curve, segs, 0.2 * s, radial, false);
-  const pos = geo.attributes.position;
-  const p = new Vector3();
-  const v = new Vector3();
-  for (let i = 0; i <= segs; i++) {
-    curve.getPointAt(i / segs, p);
-    const k = Math.max(0.03, 1 - (i / segs) ** 1.2);
-    for (let j = 0; j <= radial; j++) {
-      const idx = i * (radial + 1) + j;
-      v.fromBufferAttribute(pos, idx).sub(p).multiplyScalar(k).add(p);
-      pos.setXYZ(idx, v.x, v.y, v.z);
-    }
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/** A horned viking helmet resting on a CRT. */
-export function vikingHelmet(): Group {
-  const g = new Group();
-  const steel = new MeshPhysicalMaterial({ color: '#7f858c', metalness: 0.9, roughness: 0.38, clearcoat: 0.3 });
-  const brass = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.32 });
-  const horn = new MeshPhysicalMaterial({ color: '#e7dcc4', roughness: 0.4, clearcoat: 0.6 });
-  const R = 0.075;
-  g.add(mesh(new SphereGeometry(R, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), steel, 0, 0, 0));
-  g.add(mesh(new TorusGeometry(R, 0.007, 10, 40).rotateX(Math.PI / 2), brass, 0, 0.004, 0));
-  g.add(mesh(new BoxGeometry(0.012, R * 0.95, 0.01), brass, 0, R * 0.5, R * 0.85, false).rotateX(-0.35));
-  for (const side of [-1, 1] as const) g.add(mesh(hornGeo(side, 0.07), horn, side * R * 0.85, R * 0.45, 0));
-  g.name = 'viking_helmet';
-  return g;
-}
-
-/** A painted knight miniature with a spear. */
-export function knightFigure(): Group {
-  const g = new Group();
-  const metal = new MeshPhysicalMaterial({ color: '#8a8f96', metalness: 0.85, roughness: 0.35 });
-  const dark = new MeshStandardMaterial({ color: '#2a2a30', roughness: 0.6 });
-  g.add(mesh(new CylinderGeometry(0.03, 0.033, 0.008, 24), dark, 0, 0.004, 0));
-  for (const s of [-1, 1]) g.add(mesh(new CapsuleGeometry(0.007, 0.03, 4, 8), metal, s * 0.009, 0.026, 0));
-  g.add(mesh(new CapsuleGeometry(0.016, 0.03, 6, 12), metal, 0, 0.062, 0));
-  g.add(mesh(new SphereGeometry(0.014, 16, 12), metal, 0, 0.098, 0));
-  g.add(mesh(new BoxGeometry(0.02, 0.003, 0.004), dark, 0, 0.099, 0.013, false));
-  const cape = mesh(new PlaneGeometry(0.04, 0.06), new MeshStandardMaterial({ color: '#7a1420', roughness: 0.8, side: DoubleSide }), 0, 0.06, -0.017);
-  g.add(cape);
-  const spear = mesh(new CylinderGeometry(0.0015, 0.0015, 0.13, 6), dark, 0.024, 0.07, 0.006);
-  g.add(spear);
-  g.add(mesh(new ConeGeometry(0.004, 0.014, 6), metal, 0.024, 0.142, 0.006, false));
-  g.add(mesh(new BoxGeometry(0.004, 0.03, 0.022), new MeshStandardMaterial({ color: '#2a3c6a', roughness: 0.6 }), -0.02, 0.06, 0.006));
-  g.name = 'knight_figure';
-  return g;
-}
+import { hornGeo, knightFigure, vikingHelmet } from './crtTop'; export { hornGeo, knightFigure, vikingHelmet };
 
 /** A stack of VHS tapes with handwritten labels. */
 export function vhsStack(): Group {
