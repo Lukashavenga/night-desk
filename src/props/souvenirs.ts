@@ -259,16 +259,16 @@ export function lantern(): { group: Group; update(t: number): void } {
   cap.rotation.y = Math.PI / 4;
   g.add(cap);
   g.add(mesh(new TorusGeometry(0.018, 0.003, 8, 20), iron, 0, 0.205, 0));
-  const glass = new Mesh(new BoxGeometry(s - 0.008, 0.125, s - 0.008), new MeshPhysicalMaterial({ color: '#ffd9a0', roughness: 0.38, transparent: true, opacity: 0.2, depthWrite: false, emissive: '#ff9a40', emissiveIntensity: 0.12 }));
+  const glass = new Mesh(new BoxGeometry(s - 0.008, 0.125, s - 0.008), new MeshPhysicalMaterial({ color: '#ffc6a0', roughness: 0.38, transparent: true, opacity: 0.2, depthWrite: false, emissive: '#e8703c', emissiveIntensity: 0.12 }));
   glass.position.y = 0.077;
   g.add(glass);
   g.add(mesh(new CylinderGeometry(0.012, 0.012, 0.045, 16), new MeshStandardMaterial({ color: '#f2e6cc', roughness: 0.7 }), 0, 0.035, 0));
-  const flameMat = new MeshBasicMaterial({ color: new Color('#ffb04a').multiplyScalar(2.4), toneMapped: false });
+  const flameMat = new MeshBasicMaterial({ color: new Color('#ff9452').multiplyScalar(2.4), toneMapped: false });
   const flame = new Mesh(new SphereGeometry(0.008, 12, 8), flameMat);
   flame.scale.set(1, 1.8, 1);
   flame.position.y = 0.072;
   g.add(flame);
-  const light = new PointLight('#ff9a40', 0.45, 1.6, 1.6);
+  const light = new PointLight('#f07a44', 0.45, 1.6, 1.6);
   light.position.y = 0.09;
   g.add(light);
   g.name = 'lantern';
@@ -278,7 +278,7 @@ export function lantern(): { group: Group; update(t: number): void } {
       const f = 0.82 + 0.12 * Math.sin(t * 13) + 0.06 * Math.sin(t * 31 + 1.3) + (Math.random() - 0.5) * 0.06;
       light.intensity = 0.45 * f;
       flame.scale.set(1, 1.8 * f, 1);
-      flameMat.color.setRGB(1, 0.69, 0.29).multiplyScalar(2.4 * f);
+      flameMat.color.set('#ff9452').multiplyScalar(2.4 * f);
     },
   };
 }

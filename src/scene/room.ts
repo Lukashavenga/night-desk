@@ -312,7 +312,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const shadeOut = new Mesh(new LatheGeometry(shadeProfile, 48), enamel);
   const shadeIn = new Mesh(
     new LatheGeometry(shadeProfile.map((v) => new Vector2(v.x - 0.002, v.y)), 48),
-    new MeshStandardMaterial({ color: '#efe6d4', emissive: '#ff9a40', emissiveIntensity: 0.55, roughness: 0.85, side: DoubleSide }),
+    new MeshStandardMaterial({ color: '#efe6d4', emissive: '#ff9c44', emissiveIntensity: 0.55, roughness: 0.85, side: DoubleSide }),
   );
   const shade = new Group();
   shade.add(shadeOut, shadeIn);
@@ -326,9 +326,9 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   collar.position.y = -0.012;
   shade.add(rim, collar);
   // Filament bulb: warm glass globe with a brighter core.
-  const bulb = new Mesh(new SphereGeometry(0.022, 20, 14), new MeshBasicMaterial({ color: new Color('#ffb860').multiplyScalar(1.7), toneMapped: false }));
+  const bulb = new Mesh(new SphereGeometry(0.022, 20, 14), new MeshBasicMaterial({ color: new Color('#ffb45a').multiplyScalar(1.7), toneMapped: false }));
   bulb.position.copy(p2).addScaledVector(shadeDir, 0.06);
-  const core = new Mesh(new SphereGeometry(0.008, 12, 8), new MeshBasicMaterial({ color: new Color('#ffe0a8').multiplyScalar(2.4), toneMapped: false }));
+  const core = new Mesh(new SphereGeometry(0.008, 12, 8), new MeshBasicMaterial({ color: new Color('#ffdca2').multiplyScalar(2.4), toneMapped: false }));
   core.position.copy(bulb.position);
   base.castShadow = true;
   // Balance springs beside the lower arm, a rocker switch on the base and a cloth flex.
@@ -372,10 +372,10 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const picArm = new Mesh(new CylinderGeometry(0.004, 0.004, 0.08, 10), brassP);
   picArm.rotation.x = Math.PI / 2 - 0.4;
   picArm.position.set(0.66, 1.9 + printH / 2 + fb + 0.02, wallZ + 0.05);
-  const picGlow = new Mesh(new BoxGeometry(0.12, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffd9a0').multiplyScalar(1.5), toneMapped: false }));
+  const picGlow = new Mesh(new BoxGeometry(0.12, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffcf7e').multiplyScalar(1.5), toneMapped: false }));
   picGlow.position.set(0.66, picLight.position.y - 0.012, wallZ + 0.09);
   g.add(picLight, picArm, picGlow);
-  const picSpot = new SpotLight('#ffcf90', 1.4, 0.9, 0.95, 1, 1.4);
+  const picSpot = new SpotLight('#ffc46a', 1.4, 0.9, 0.95, 1, 1.4);
   picSpot.position.copy(picGlow.position);
   picSpot.target.position.set(0.66, 1.86, wallZ);
   g.add(picSpot, picSpot.target);
@@ -386,10 +386,10 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
 
   // Warm LED strips under the shelf boards.
   for (const y of [ROOM.shelfLow, ROOM.shelfHigh]) {
-    const strip = new Mesh(new BoxGeometry(rx1 - rx0 - 0.04, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffcf8a').multiplyScalar(1.25), toneMapped: false }));
+    const strip = new Mesh(new BoxGeometry(rx1 - rx0 - 0.04, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffe090').multiplyScalar(1.15), toneMapped: false }));
     strip.position.set((rx0 + rx1) / 2, y - 0.033, wallZ + sd - 0.04);
     g.add(strip);
-    const l = new PointLight('#ffb050', 0.5, 1.3, 2);
+    const l = new PointLight(palette.shelfGlow, 0.5, 1.3, 2);
     l.position.set((rx0 + rx1) / 2 - 0.1, y - 0.06, wallZ + sd - 0.05);
     g.add(l);
   }
@@ -418,7 +418,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       m.position.set((rx0 + rx1) / 2, y - 0.03 - 0.06, wallZ + 0.002);
     }, 0.45);
   }
-  const lampLight = new PointLight('#ff9a3c', 1.75, 4, 1.7);
+  const lampLight = new PointLight('#ffa048', 1.75, 4, 1.7);
   lampLight.position.copy(bulb.position).addScaledVector(shadeDir, 0.03);
   lampLight.castShadow = true;
   lampLight.shadow.mapSize.set(512, 512);
@@ -440,7 +440,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   sun.name = 'sun';
   g.add(sun, sun.target);
 
-  const hemi = new HemisphereLight('#6a5a7a', '#3a2214', 0.5);
+  const hemi = new HemisphereLight(palette.hemiSky, palette.hemiGround, 0.5);
   g.add(hemi);
 
   // Warm overhead key (practical bounce), stronger by day, lamp-coloured at night.
@@ -454,12 +454,13 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   key.shadow.radius = 8;
   g.add(key, key.target);
 
-  const fill = new DirectionalLight(palette.fill, 0.6);
+  const fill = new DirectionalLight(palette.fill, 0.85);
   fill.position.set(1.5, 1.6, 3.5);
   g.add(fill);
 
   const tmpC = new Color();
   const lampC = new Color(palette.lamp);
+  const duskC = new Color(palette.duskViolet);
   let lampOn = true;
   const bulbMat = bulb.material as MeshBasicMaterial;
   const bulbOn = bulbMat.color.clone();
@@ -481,7 +482,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       sun.color.copy(s.sunColor);
       sun.intensity = up ? s.sunIntensity * (1 - s.cloud * 0.75) * 1.7 : 0;
       sun.castShadow = up;
-      hemi.color.copy(s.zenith).lerp(s.horizon, 0.5).lerp(lampC, 0.35);
+      hemi.color.copy(s.zenith).lerp(s.horizon, 0.5).lerp(lampC, 0.28).lerp(duskC, 0.42 + 0.2 * s.night);
       hemi.intensity = 0.42 + s.ambient * 0.45;
       key.color.copy(tmpC.copy(s.horizon).lerp(lampC, 0.55)).lerp(lampC, s.night);
       key.intensity = 4.2 + 4.5 * (1 - s.night);

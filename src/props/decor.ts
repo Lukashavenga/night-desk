@@ -104,12 +104,13 @@ function fairyLights(): { group: Group; update(t: number, boost: number): void }
     globes.setMatrixAt(i, m);
     halo.setMatrixAt(i, m);
     phases.push(Math.random() * 10);
-    base.push(new Color(i % 4 === 0 ? '#ffd9a0' : '#ffae52'));
+    // Mostly pale champagne, every fifth bulb rose and every seventh peach.
+    base.push(new Color(i % 5 === 2 ? '#ffaa9e' : i % 7 === 4 ? '#ffb47e' : '#ffd8a8'));
   }
   g.add(sockets, globes, halo);
   // Two soft lights so the string actually warms the wall.
   for (const k of [0.2, 0.7]) {
-    const l = new PointLight('#ffb060', 0.75, 2.4, 1.6);
+    const l = new PointLight('#ffcb98', 0.75, 2.4, 1.6);
     l.position.copy(curve.getPointAt(k)).add(new Vector3(0, -0.06, 0.12));
     g.add(l);
   }
@@ -119,8 +120,8 @@ function fairyLights(): { group: Group; update(t: number, boost: number): void }
     update(t, boost) {
       for (let i = 0; i < n; i++) {
         const tw = 0.82 + 0.18 * Math.sin(t * (0.8 + (phases[i] % 1.2)) + phases[i]) + boost * (0.5 + 0.5 * Math.sin(t * 20 + i));
-        globes.setColorAt(i, c.copy(base[i]).multiplyScalar(1.45 * tw));
-        halo.setColorAt(i, c.copy(base[i]).multiplyScalar(1.1 * tw));
+        globes.setColorAt(i, c.copy(base[i]).multiplyScalar(1.3 * tw));
+        halo.setColorAt(i, c.copy(base[i]).multiplyScalar(1.0 * tw));
       }
       globes.instanceColor!.needsUpdate = true;
       halo.instanceColor!.needsUpdate = true;
@@ -144,12 +145,12 @@ function neonSign(): { group: Group; update(t: number): void; buzz(now: number):
     arm.position.set(side * (L / 2 - 0.08), 0.02, -0.06);
     g.add(cap, arm);
   }
-  const mat = new MeshBasicMaterial({ color: new Color('#ffcf88').multiplyScalar(1.5), toneMapped: false });
+  const mat = new MeshBasicMaterial({ color: new Color('#ffc874').multiplyScalar(1.5), toneMapped: false });
   const glowStrip = new Mesh(new BoxGeometry(L - 0.04, 0.006, 0.012), mat);
   glowStrip.position.set(0, -0.026, 0.012);
   g.add(glowStrip);
   const lights = [-0.16, 0.16].map((x) => {
-    const l = new SpotLight('#ffbf6a', 1.0, 1.8, 1.0, 1, 1.4);
+    const l = new SpotLight('#ffbc5e', 1.0, 1.8, 1.0, 1, 1.4);
     l.position.set(x, -0.03, 0.06);
     l.target.position.set(x, -0.4, -0.05);
     g.add(l, l.target);
@@ -179,7 +180,7 @@ function candle(): { group: Group; update(t: number): void } {
   const dish = new Mesh(new CylinderGeometry(0.045, 0.04, 0.01, 32), brass);
   dish.position.y = 0.011;
   g.add(dish);
-  const wax = new MeshPhysicalMaterial({ color: '#efe3c8', roughness: 0.55, sheen: 0.4, sheenColor: '#ffd9a0', emissive: '#ff9a40', emissiveIntensity: 0.1, specularIntensity: 0.4 });
+  const wax = new MeshPhysicalMaterial({ color: '#efe3c8', roughness: 0.55, sheen: 0.4, sheenColor: '#ffc888', emissive: '#ff8a30', emissiveIntensity: 0.1, specularIntensity: 0.4 });
   const body = new Mesh(new CylinderGeometry(0.028, 0.03, 0.13, 28), wax);
   body.position.y = 0.081;
   body.castShadow = true;
@@ -194,15 +195,15 @@ function candle(): { group: Group; update(t: number): void } {
   const wick = new Mesh(new CylinderGeometry(0.0012, 0.0012, 0.012, 6), new MeshStandardMaterial({ color: '#111' }));
   wick.position.y = 0.152;
   g.add(wick);
-  const flameMat = new MeshBasicMaterial({ color: new Color('#ffb04a').multiplyScalar(2.6), toneMapped: false });
+  const flameMat = new MeshBasicMaterial({ color: new Color('#ffa03a').multiplyScalar(2.6), toneMapped: false });
   const flame = new Mesh(new SphereGeometry(0.008, 12, 8), flameMat);
   flame.position.y = 0.168;
   g.add(flame);
   // Soft glow around the flame so it reads as a warm haze, not a hot pinpoint.
-  const flameGlow = new Mesh(new SphereGeometry(0.03, 16, 12), new MeshBasicMaterial({ color: new Color('#ff9a40').multiplyScalar(0.5), transparent: true, opacity: 0.22, depthWrite: false, blending: AdditiveBlending, toneMapped: false }));
+  const flameGlow = new Mesh(new SphereGeometry(0.03, 16, 12), new MeshBasicMaterial({ color: new Color('#ff842c').multiplyScalar(0.5), transparent: true, opacity: 0.22, depthWrite: false, blending: AdditiveBlending, toneMapped: false }));
   flameGlow.position.y = 0.172;
   g.add(flameGlow);
-  const light = new PointLight('#ff9a40', 0.8, 2, 1.6);
+  const light = new PointLight('#ff8a32', 0.8, 2, 1.6);
   light.position.y = 0.23;
   g.add(light);
   g.name = 'candle';

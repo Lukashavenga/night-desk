@@ -2,15 +2,17 @@
 export const palette = {
   sun: '#ff8f4a',
   sunIntensity: 4.0,
-  hemiSky: '#9a6ad0',
-  hemiGround: '#4a2a2a',
+  hemiSky: '#8a6ab8',
+  hemiGround: '#3a2228',
   hemiIntensity: 0.9,
-  lamp: '#ffb066',
+  lamp: '#ffa95a',
   lampIntensity: 1.8,
-  key: '#ffb45a',
+  key: '#ffbc6c',
   keyIntensity: 11,
-  fill: '#3f6a78',
-  shelfGlow: '#ff8a6a',
+  fill: '#3a7a8a',
+  shelfGlow: '#ffd27a',
+  /** Dusky violet folded into the ambient so warm practicals sit against a cool retro shadow. */
+  duskViolet: '#6a50a0',
 
   skyTop: '#4a2e70',
   skyMid: '#e0607a',
