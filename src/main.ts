@@ -125,7 +125,7 @@ async function main(): Promise<void> {
   pointer.add({ objects: [decor.neon], onClick: () => decor.buzzNeon(elapsed) });
 
   // Sticky notes: click one to edit or peel it off, click the pad on the desk for a new one.
-  const stickies = new Stickies({ getScreen: (id) => monitors.getScreen(id), ids: () => CHANNELS.map((c) => c.id) });
+  const stickies = new Stickies({ getScreen: (id) => monitors.getScreen(id), ids: () => CHANNELS.map((c) => c.id), label: (id) => CHANNELS.find((c) => c.id === id)?.name ?? id });
   stickies.pad.position.set(0.33, ROOM.deskTop, 0.48);
   stickies.pad.rotation.y = 0.25;
   scene.add(stickies.pad);
@@ -214,7 +214,7 @@ async function main(): Promise<void> {
   };
   scene.environmentIntensity = 0.85;
 
-  if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __room: room, __sky: sky, __time: time, __weather: weather, __hero: hero, __d20: d20, __viking: viking });
+  if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __room: room, __sky: sky, __time: time, __weather: weather, __hero: hero, __d20: d20, __viking: viking, __stickies: stickies });
 
   const camId = params.get('cam');
   const frameCam = () => {

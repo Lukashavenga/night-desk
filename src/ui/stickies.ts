@@ -119,6 +119,8 @@ export interface StickyHost {
   getScreen(id: string): Mesh | undefined;
   /** All monitor ids that can carry notes. */
   ids(): string[];
+  /** Display name for a monitor. */
+  label?(id: string): string;
 }
 
 export class Stickies {
@@ -250,7 +252,7 @@ export class Stickies {
         <textarea maxlength="80" placeholder="write a note…" aria-label="Note text"></textarea>
         <div class="sticky-row">
           <div class="sticky-colors">${COLORS.map((c) => `<button class="sw" data-c="${c}" style="background:${c}" aria-label="Note colour"></button>`).join('')}</div>
-          <select class="sticky-where" aria-label="Stick on monitor">${this.host.ids().map((m) => `<option value="${m}" ${m === n.monitor ? 'selected' : ''}>${m}</option>`).join('')}</select>
+          <select class="sticky-where" aria-label="Stick on monitor">${this.host.ids().map((m) => `<option value="${m}" ${m === n.monitor ? 'selected' : ''}>${this.host.label?.(m) ?? m}</option>`).join('')}</select>
         </div>
         <div class="sticky-row">
           <button class="peel">peel off</button>
