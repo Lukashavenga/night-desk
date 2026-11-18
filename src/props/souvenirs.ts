@@ -19,6 +19,7 @@ import lichUrl from '../../assets/channels/lich.jpg';
 import knightCafeUrl from '../../assets/channels/knight.jpg';
 import { heroSlot } from '../scene/layout';
 import { NOTEBOOK_STAND, sketchbook } from './notebook';
+import { buildShelfDressing } from './shelfDressing';
 
 const loader = new TextureLoader();
 function tex(url: string, repeat = 1): CanvasTexture | ReturnType<TextureLoader['load']> {
@@ -482,6 +483,7 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   const globe = snowGlobe();
   globe.group.position.set(1.52, ROOM.shelfHigh, ROOM.wallZ + 0.17);
   group.add(globe.group);
+  group.add(buildShelfDressing());
 
   const lamp = lantern();
   lamp.group.position.set(1.28, deskY, -0.26);
