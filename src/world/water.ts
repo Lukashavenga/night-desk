@@ -56,7 +56,7 @@ export class Water {
           void main() {
             vec3 V = normalize(vWorld - cameraPosition);
             float dist = length(vWorld - cameraPosition);
-            vec2 rp = ripple(vWorld.xz, uSkyTime);
+            vec2 rp = ripple(vWorld.xz, uSkyTime) * (1.0 + uRain * 0.8);
             // Ripples shrink with distance; stretch reflections vertically like real water.
             vec2 distort = vec2(rp.x * 0.012, rp.y * 0.03) * (60.0 / (dist + 20.0));
             vec2 uv = vProj.xy / vProj.w + distort;
@@ -73,9 +73,18 @@ export class Water {
             float open = clamp(dot(refl, vec3(0.3, 0.59, 0.11)) / max(dot(skyR, vec3(0.3, 0.59, 0.11)), 1e-3), 0.0, 1.0);
             spec *= smoothstep(0.55, 0.9, open);
             col += uSunColor * spec * 40.0;
-            // Haze toward the horizon
-            float fog = 1.0 - exp(-dist * 0.0018);
-            col = mix(col, skyGradient(normalize(vec3(V.x, 0.02, V.z))) * 0.9, fog * 0.5);
+            // Moon path: a rippled column of glints under the moon plus a soft sheen.
+            vec2 rp2 = ripple(vWorld.xz * 2.7 + 13.0, uSkyTime * 1.4);
+            vec3 Nm = normalize(vec3(rp.x * 0.32 + rp2.x * 0.2, 1.0, rp.y * 0.32 + rp2.y * 0.2));
+            vec3 Hm = normalize(uMoonDir - V);
+            float mh = max(dot(Nm, Hm), 0.0);
+            float moonK = uMoonLit * uMoonShow * mix(1.0, smoothstep(0.35, 0.8, open), 0.7);
+            col += vec3(0.85, 0.88, 1.0) * (pow(mh, 900.0) * 2.2 + pow(mh, 120.0) * 0.012) * moonK;
+            // Rain roughens and dulls the surface.
+            col = mix(col, deep + refl * 0.35, uRain * 0.25 * (1.0 - fres));
+            // Haze, canal mist and lamp glow above the water.
+            vec4 at = atmos(vWorld);
+            col = mix(col, at.rgb, 1.0 - at.a);
             gl_FragColor = vec4(col, 1.0);
             #include <colorspace_fragment>
           }

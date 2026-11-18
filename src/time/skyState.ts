@@ -67,6 +67,10 @@ export interface SkyState {
   cityLights: number;
   /** 0..1, from live weather when available */
   cloud: number;
+  /** 0..1 fog / mist from the weather (set by the outside view). */
+  fog: number;
+  /** 0..1 rain intensity from the weather (set by the outside view). */
+  rain: number;
   label: 'day' | 'golden' | 'sundown' | 'bluehour' | 'night';
 }
 
@@ -74,7 +78,7 @@ export function createSkyState(): SkyState {
   return {
     date: new Date(), sunDir: new Vector3(0, 1, 0), sunAltDeg: 30, moonDir: new Vector3(0, -1, 0), moonPhase: 0.5, moonFraction: 1,
     zenith: new Color(), horizon: new Color(), glow: new Color(), sunColor: new Color(), sunIntensity: 0, ambient: 1,
-    night: 0, stars: 0, cityLights: 0, cloud: 0.35, label: 'day',
+    night: 0, stars: 0, cityLights: 0, cloud: 0.35, fog: 0, rain: 0, label: 'day',
   };
 }
 
@@ -103,13 +107,15 @@ export function updateSkyState(s: SkyState, date: Date): SkyState {
   s.sunIntensity = MathUtils.lerp(a.sunI, b.sunI, k);
   s.ambient = MathUtils.lerp(a.amb, b.amb, k);
 
-  // Overcast skies flatten and grey everything a little.
-  const grey = s.cloud * 0.45;
+  // Overcast skies flatten and grey everything a little; fog and rain more so.
+  const grey = Math.min(0.8, s.cloud * 0.45 + s.fog * 0.3 + s.rain * 0.15);
   const lum = (c: Color) => c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
   for (const c of [s.zenith, s.horizon]) c.lerp(ca.setScalar(lum(c)), grey);
+  // Fog lifts the horizon toward the zenith (a milky, low-contrast sky).
+  if (s.fog > 0) s.horizon.lerp(s.zenith, s.fog * 0.25);
 
   s.night = MathUtils.smoothstep(-alt, 0, 12);
-  s.stars = MathUtils.smoothstep(-alt, 5, 14) * (1 - s.cloud * 0.8);
+  s.stars = MathUtils.smoothstep(-alt, 5, 14) * (1 - s.cloud * 0.55) * (1 - s.fog * 0.85);
   s.cityLights = MathUtils.smoothstep(-alt, -4, 8) * 0.85 + 0.15 * MathUtils.smoothstep(-alt, 4, 14);
   s.label = alt > 14 ? 'day' : alt > 4 ? 'golden' : alt > -2 ? 'sundown' : alt > -9 ? 'bluehour' : 'night';
   return s;
