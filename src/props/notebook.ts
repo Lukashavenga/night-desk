@@ -6,8 +6,8 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 /** One page of the open spread (metres). The book lies with its spine along z, pages fanning out along ±x. */
-const PAGE_W = 0.172;
-const PAGE_D = 0.226;
+const PAGE_W = 0.235;
+const PAGE_D = 0.205;
 const COVER_T = 0.0028;
 
 /** Height of the top sheet above the desk at u = 0 (gutter) … 1 (outer edge): dips into the gutter, bows up, settles. */
@@ -16,8 +16,8 @@ export function pageTop(u: number): number {
   return COVER_T + 0.0018 + 0.0105 * (1 - Math.pow(1 - u, 2.6)) - 0.0035 * u;
 }
 
-/** Where the goblin stands on the left page (in the pillared hall, room 3 of the map), notebook-local. */
-export const NOTEBOOK_STAND = { x: -PAGE_W * 0.46 - 0.0015, y: pageTop(0.46) + 0.0002, z: -0.015 };
+/** Where the goblin stands on the left page (the pillared entry hall, room 1, at the back outer corner), notebook-local. */
+export const NOTEBOOK_STAND = { x: -PAGE_W * 0.8 - 0.0015, y: pageTop(0.8) + 0.0002, z: -PAGE_D * 0.26 };
 
 function mesh(geo: BufferGeometry, mat: Material, x = 0, y = 0, z = 0, shadow = true): Mesh {
   const m = new Mesh(geo, mat);
@@ -31,9 +31,10 @@ function mesh(geo: BufferGeometry, mat: Material, x = 0, y = 0, z = 0, shadow = 
 // Page art: drawn once on a canvas, both pages side by side.
 
 const HAND = '"Segoe Print", "Ink Free", "Bradley Hand", "Noteworthy", "Comic Sans MS", cursive';
-const INK = 'rgba(28, 38, 70, 0.88)';
-const PENCIL = 'rgba(46, 44, 42, 0.8)';
-const RED = 'rgba(160, 36, 30, 0.85)';
+const INK = 'rgba(16, 24, 58, 0.96)';
+const PENCIL = 'rgba(38, 36, 34, 0.9)';
+const RED = 'rgba(168, 30, 24, 0.95)';
+const PAPER = '#f1e8d3';
 
 /** Deterministic noise so the doodles look the same every load. */
 function rng(seed: number): () => number {
@@ -44,45 +45,55 @@ function rng(seed: number): () => number {
   };
 }
 
+/** Pixels per page across; the art is laid out in 1024 design units per page and scaled up. */
+const PAGE_PX = 1536;
+
 function pageArt(): CanvasTexture {
-  const PW = 1024;
+  const PW = PAGE_PX;
   const PH = Math.round((PW * PAGE_D) / PAGE_W);
   const c = document.createElement('canvas');
   c.width = PW * 2;
   c.height = PH;
   const g = c.getContext('2d')!;
+  const K = PW / 1024; // design units -> pixels
+  const H = PH / K; // page height in design units
   const r = rng(1979);
   const j = (a: number) => (r() - 0.5) * a;
 
-  // Paper: warm cream, speckled fibres, faint dot grid, darker towards the gutter and the edges.
-  g.fillStyle = '#efe5cf';
+  // Paper: warm cream, speckled fibres, faint dot grid (drawn in pixels).
+  g.fillStyle = PAPER;
   g.fillRect(0, 0, c.width, c.height);
-  for (let i = 0; i < 9000; i++) {
-    g.fillStyle = r() < 0.5 ? 'rgba(120,96,60,0.06)' : 'rgba(255,255,250,0.08)';
-    g.fillRect(r() * c.width, r() * c.height, 1 + r() * 2, 1 + r() * 1.5);
+  for (let i = 0; i < 16000; i++) {
+    g.fillStyle = r() < 0.5 ? 'rgba(120,96,60,0.07)' : 'rgba(255,255,250,0.1)';
+    g.fillRect(r() * c.width, r() * c.height, 1 + r() * 2.5, 1 + r() * 2);
   }
-  g.fillStyle = 'rgba(90, 110, 140, 0.16)';
-  for (let x = 40; x < c.width; x += 34) {
-    if (Math.abs(x - PW) < 30) continue;
-    for (let y = 40; y < PH - 20; y += 34) g.fillRect(x - 1, y - 1, 2.4, 2.4);
+  g.fillStyle = 'rgba(90, 110, 140, 0.18)';
+  const dot = 44 * K;
+  for (let x = dot; x < c.width; x += dot) {
+    if (Math.abs(x - PW) < dot) continue;
+    for (let y = dot; y < PH - dot / 2; y += dot) g.fillRect(x - 1.5, y - 1.5, 3.4, 3.4);
   }
 
-  // Hand-drawn strokes: slightly wobbly polylines drawn twice.
+  // From here on, draw in design units.
+  g.save();
+  g.scale(K, K);
+
+  // Hand-drawn strokes: wobbly polylines, drawn twice like a pen going over it again.
   const wob = (pts: [number, number][], color: string, w: number, close = false) => {
     for (let pass = 0; pass < 2; pass++) {
       g.beginPath();
       g.strokeStyle = color;
-      g.lineWidth = w * (pass ? 0.6 : 1);
+      g.lineWidth = w * (pass ? 0.65 : 1);
       g.lineCap = g.lineJoin = 'round';
       const all = close ? [...pts, pts[0]] : pts;
       for (let i = 0; i < all.length - 1; i++) {
         const [x0, y0] = all[i];
         const [x1, y1] = all[i + 1];
-        const n = Math.max(2, Math.round(Math.hypot(x1 - x0, y1 - y0) / 18));
+        const n = Math.max(2, Math.round(Math.hypot(x1 - x0, y1 - y0) / 16));
         for (let k = 0; k <= n; k++) {
           const t = k / n;
-          const x = x0 + (x1 - x0) * t + j(1.6);
-          const y = y0 + (y1 - y0) * t + j(1.6);
+          const x = x0 + (x1 - x0) * t + j(1.4);
+          const y = y0 + (y1 - y0) * t + j(1.4);
           if (i === 0 && k === 0) g.moveTo(x, y);
           else g.lineTo(x, y);
         }
@@ -90,199 +101,240 @@ function pageArt(): CanvasTexture {
       g.stroke();
     }
   };
-  const rect = (x: number, y: number, w: number, h: number, color = PENCIL, lw = 3) =>
+  const ring = (x: number, y: number, rx: number, ry: number, color: string, w: number, n = 24) =>
+    wob(Array.from({ length: n }, (_, k) => [x + rx * Math.cos((k / n) * Math.PI * 2), y + ry * Math.sin((k / n) * Math.PI * 2)] as [number, number]), color, w, true);
+  const rect = (x: number, y: number, w: number, h: number, color = INK, lw = 6) =>
     wob([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], color, lw, true);
-  const write = (text: string, x: number, y: number, size: number, color = INK, rot = 0) => {
+  const write = (text: string, x: number, y: number, size: number, color = INK, rot = 0, weight = 'bold') => {
     g.save();
     g.translate(x, y);
-    g.rotate(rot + j(0.02));
-    g.font = `${size}px ${HAND}`;
+    g.rotate(rot + j(0.015));
+    g.font = `${weight} ${size}px ${HAND}`;
     g.fillStyle = color;
     let cx = 0;
     for (const word of text.split(' ')) {
-      g.fillText(word, cx, j(size * 0.08));
+      g.fillText(word, cx, j(size * 0.06));
       cx += g.measureText(word + ' ').width;
     }
     g.restore();
     return cx;
   };
-  const hatch = (x: number, y: number, w: number, h: number, step = 9) => {
+  const hatch = (x: number, y: number, w: number, h: number, step = 11) => {
     g.save();
     g.beginPath();
     g.rect(x, y, w, h);
     g.clip();
-    for (let k = -h; k < w; k += step) wob([[x + k, y + h], [x + k + h, y]], 'rgba(52,50,48,0.35)', 1.6);
+    for (let k = -h; k < w; k += step) wob([[x + k, y + h], [x + k + h, y]], 'rgba(40,38,36,0.42)', 2.2);
     g.restore();
   };
+  const disc = (x: number, y: number, rad: number, color: string) => {
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(x, y, rad, 0, Math.PI * 2);
+    g.fill();
+  };
 
-  // ---- Left page: dungeon map -------------------------------------------
-  write('The Sunken Crypt', 90, 120, 58, INK, -0.02);
-  write('— level 2', 560, 122, 34, PENCIL, -0.02);
-  wob([[90, 140], [520, 136]], INK, 2.5);
-  const S = 34; // one map square on the dot grid
-  const ox = 108;
-  const oy = 210;
-  // Rooms: [col, row, w, h, number]
-  const rooms: [number, number, number, number, number][] = [
-    [1, 1, 5, 4, 1], [10, 0, 6, 5, 2], [9, 8, 8, 6, 3], [1, 9, 5, 5, 4], [3, 17, 7, 5, 5], [13, 18, 9, 5, 6],
+  // ---- Left page: dungeon map (outer edge x = 0, gutter x = 1024) ------------------------
+  write('The Sunken Crypt', 385, 92, 62, INK, -0.02);
+  wob([[385, 108], [930, 102]], INK, 4);
+  write('level 2', 760, 150, 36, PENCIL, -0.02, 'normal');
+
+  type Box = [number, number, number, number]; // x, y, w, h
+  const rooms: Box[] = [
+    [72, 112, 270, 222], // 1 pillared entry hall (the goblin stands here)
+    [440, 196, 220, 160], // 2 crypt
+    [92, 452, 250, 196], // 3 pit room
+    [440, 446, 320, 222], // 4 the lich's hall
+    [568, 744, 232, 104], // 5 stairs down
   ];
-  // Cross-hatched rock around the rooms first, then the rooms knock it back out.
-  for (const [cx, cy, w, h] of rooms) hatch(ox + (cx - 0.7) * S, oy + (cy - 0.7) * S, (w + 1.4) * S, (h + 1.4) * S);
-  const corridors: [number, number, number, number][] = [
-    [6, 2.5, 4, 1], [12.5, 5, 1, 3], [3, 5, 1, 4], [6, 11, 3, 1], [6, 18.5, 1, 1], [5, 14, 1, 3], [13, 14, 1, 4], [10, 19.5, 3, 1],
+  const cavern = { x: 836, y: 300, r: 100 }; // 6 round cavern
+  const corridors: Box[] = [
+    [342, 232, 98, 44], [660, 256, 82, 44], [180, 334, 44, 118], [342, 530, 98, 44], [528, 356, 44, 90],
+    [640, 668, 44, 76], [816, 398, 44, 140], [760, 494, 100, 44],
   ];
-  for (const [cx, cy, w, h] of corridors) hatch(ox + (cx - 0.5) * S, oy + (cy - 0.5) * S, (w + 1) * S, (h + 1) * S);
-  g.fillStyle = '#efe5cf';
-  for (const [cx, cy, w, h] of [...rooms, ...corridors]) g.fillRect(ox + cx * S, oy + cy * S, w * S, h * S);
-  for (const [cx, cy, w, h, n] of rooms) {
-    rect(ox + cx * S, oy + cy * S, w * S, h * S, PENCIL, 3.2);
-    const nx = ox + (cx + 0.6) * S;
-    const ny = oy + (cy + 0.75) * S;
-    wob(Array.from({ length: 13 }, (_, k) => [nx + 14 * Math.cos(k * 0.52), ny - 10 + 14 * Math.sin(k * 0.52)] as [number, number]), INK, 2);
-    write(String(n), nx - 8, ny, 26, INK);
-  }
-  for (const [cx, cy, w, h] of corridors) {
+  // Cross-hatched rock round everything, then knock the rooms back out to paper.
+  for (const [x, y, w, h] of [...rooms, ...corridors]) hatch(x - 20, y - 20, w + 40, h + 40);
+  g.save();
+  g.beginPath();
+  g.arc(cavern.x, cavern.y, cavern.r + 22, 0, Math.PI * 2);
+  g.clip();
+  hatch(cavern.x - 130, cavern.y - 130, 260, 260);
+  g.restore();
+  g.fillStyle = PAPER;
+  for (const [x, y, w, h] of [...rooms, ...corridors]) g.fillRect(x, y, w, h);
+  disc(cavern.x, cavern.y, cavern.r, PAPER);
+  // Faint pencil squares inside the rooms.
+  g.save();
+  g.beginPath();
+  for (const [x, y, w, h] of rooms) g.rect(x, y, w, h);
+  g.arc(cavern.x, cavern.y, cavern.r, 0, Math.PI * 2);
+  g.clip();
+  g.strokeStyle = 'rgba(60,60,70,0.2)';
+  g.lineWidth = 1.4;
+  for (let x = 44; x < 1024; x += 44) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+  for (let y = 44; y < H; y += 44) { g.beginPath(); g.moveTo(0, y); g.lineTo(1024, y); g.stroke(); }
+  g.restore();
+  // Walls: bold ink.
+  for (const [x, y, w, h] of rooms) rect(x, y, w, h, INK, 7);
+  ring(cavern.x, cavern.y, cavern.r, cavern.r, INK, 7, 30);
+  for (const [x, y, w, h] of corridors) {
     if (w > h) {
-      wob([[ox + cx * S, oy + cy * S], [ox + (cx + w) * S, oy + cy * S]], PENCIL, 2.6);
-      wob([[ox + cx * S, oy + (cy + h) * S], [ox + (cx + w) * S, oy + (cy + h) * S]], PENCIL, 2.6);
+      wob([[x, y], [x + w, y]], INK, 5);
+      wob([[x, y + h], [x + w, y + h]], INK, 5);
     } else {
-      wob([[ox + cx * S, oy + cy * S], [ox + cx * S, oy + (cy + h) * S]], PENCIL, 2.6);
-      wob([[ox + (cx + w) * S, oy + cy * S], [ox + (cx + w) * S, oy + (cy + h) * S]], PENCIL, 2.6);
+      wob([[x, y], [x, y + h]], INK, 5);
+      wob([[x + w, y], [x + w, y + h]], INK, 5);
     }
   }
-  // Doors, stairs, pillars, a pit, the secret door and the treasure.
-  for (const [x, y, vert] of [[6, 3, 1], [12.5, 5, 0], [3.5, 9, 0], [9, 11.5, 1], [13.5, 14, 0]] as const) {
-    if (vert) rect(ox + x * S - 6, oy + y * S - 14, 12, 28, INK, 2.2);
-    else rect(ox + x * S - 14, oy + y * S - 6, 28, 12, INK, 2.2);
+  // Room numbers in red circles.
+  const num = (n: number, x: number, y: number) => {
+    ring(x, y, 22, 22, RED, 3.5, 16);
+    write(String(n), x - 10, y + 12, 34, RED);
+  };
+  num(1, 110, 150);
+  num(2, 478, 232);
+  num(3, 130, 490);
+  num(4, 478, 484);
+  num(5, 606, 780);
+  num(6, 800, 262);
+  // Pillars in the entry hall, doors on the corridors.
+  for (const [px, py] of [[132, 176], [282, 176], [132, 272], [282, 272]]) disc(px, py, 13, INK);
+  for (const [x, y, vert] of [[391, 254, 1], [202, 393, 0], [550, 400, 0], [391, 552, 1], [662, 706, 0]] as const) {
+    g.fillStyle = PAPER;
+    if (vert) {
+      g.fillRect(x - 8, y - 22, 16, 44);
+      rect(x - 8, y - 22, 16, 44, INK, 3.5);
+    } else {
+      g.fillRect(x - 22, y - 8, 44, 16);
+      rect(x - 22, y - 8, 44, 16, INK, 3.5);
+    }
   }
-  for (let k = 0; k < 6; k++) wob([[ox + (2 + k * 0.5) * S, oy + 19 * S], [ox + (2 + k * 0.5) * S, oy + 21 * S]], PENCIL, 2);
-  write('up', ox + 3.2 * S, oy + 22.6 * S, 24, PENCIL);
-  for (const [px, py] of [[11, 10], [15, 10], [11, 12.5], [15, 12.5]]) {
-    g.fillStyle = PENCIL;
-    g.beginPath();
-    g.arc(ox + px * S, oy + py * S, 8, 0, Math.PI * 2);
-    g.fill();
+  // Pit, stairs, sarcophagi, the lich's skull and treasure, the secret door.
+  ring(220, 560, 52, 44, INK, 4.5);
+  g.save();
+  g.beginPath();
+  g.ellipse(220, 560, 50, 42, 0, 0, Math.PI * 2);
+  g.clip();
+  hatch(166, 514, 110, 94, 8);
+  g.restore();
+  write('pit', 196, 640, 34, PENCIL, 0, 'normal');
+  for (let k = 0; k < 7; k++) wob([[620 + k * 24, 756], [620 + k * 24, 836]], INK, 3.5);
+  write('down', 812, 820, 32, PENCIL, 0, 'normal');
+  for (const sx of [486, 586]) {
+    rect(sx, 290, 50, 50, INK, 3.5);
+    wob([[sx, 290], [sx + 50, 340]], INK, 2.5);
   }
-  wob(Array.from({ length: 18 }, (_, k) => [ox + 3.5 * S + 22 * Math.cos(k * 0.37), oy + 11.5 * S + 22 * Math.sin(k * 0.37)] as [number, number]), PENCIL, 2.4);
-  write('pit', ox + 2.9 * S, oy + 11.7 * S, 22, PENCIL);
-  write('S', ox + 9.25 * S, oy + 20.3 * S, 30, RED);
-  wob([[ox + 18.2 * S, oy + 20 * S], [ox + 19.6 * S, oy + 21.3 * S]], RED, 5);
-  wob([[ox + 19.6 * S, oy + 20 * S], [ox + 18.2 * S, oy + 21.3 * S]], RED, 5);
+  ring(600, 556, 34, 30, INK, 4.5); // skull
+  for (const ex of [588, 612]) disc(ex, 552, 7, INK);
+  wob([[588, 586], [588, 598], [600, 598], [612, 598], [612, 586]], INK, 4);
+  write('LICH', 566, 640, 32, INK);
+  wob([[690, 490], [730, 530]], RED, 8); // treasure
+  wob([[730, 490], [690, 530]], RED, 8);
+  write('S', 826, 476, 44, RED);
   // Margin notes with arrows.
-  write('trap? → 2d6 fire', ox + 16.8 * S, oy + 7.2 * S, 28, RED, -0.12);
-  wob([[ox + 17 * S, oy + 7.4 * S], [ox + 14.5 * S, oy + 8.6 * S]], RED, 2.2);
-  write('lich phylactery', ox + 0.2 * S, oy + 15.9 * S, 27, INK, 0.03);
-  write('hidden in 6??', ox + 0.6 * S, oy + 16.8 * S, 27, INK, 0.03);
-  write('S = secret door', 96, PH - 70, 26, PENCIL);
-  write('1 sq = 5 ft', 380, PH - 70, 26, PENCIL);
+  write('trap! 2d6 fire', 220, 716, 38, RED, -0.06);
+  wob([[372, 676], [384, 590]], RED, 3.5);
+  wob([[372, 600], [384, 590], [394, 602]], RED, 3.5);
+  write('phylactery?', 766, 344, 28, INK, 0.04, 'normal');
+  write('S = secret door', 60, H - 26, 32, PENCIL, 0, 'normal');
+  write('1 sq = 5 ft', 330, H - 26, 32, PENCIL, 0, 'normal');
 
-  // ---- Right page: longship doodle, to-do list, margin notes -------------
-  const R0 = PW;
+  // ---- Right page: longship doodle, to-do list, margin notes (gutter x = 1024) -------------
+  g.translate(1024, 0);
   // Waves
-  for (let k = 0; k < 4; k++) {
-    const y = 470 + k * 16;
-    wob(Array.from({ length: 26 }, (_, i) => [R0 + 120 + i * 30 + (k % 2) * 15, y + Math.sin(i * 1.3 + k) * 6] as [number, number]), 'rgba(40,70,110,0.55)', 2);
+  for (let k = 0; k < 3; k++) {
+    const y = 352 + k * 20;
+    wob(Array.from({ length: 30 }, (_, i) => [70 + i * 30 + (k % 2) * 15, y + Math.sin(i * 1.3 + k) * 7] as [number, number]), 'rgba(30,60,110,0.75)', 3.5);
   }
-  // Hull: a long shallow curve with dragon prow and curled stern.
+  // Hull: long shallow curve rising to a dragon prow (left) and a curled stern (right).
   const hull: [number, number][] = [];
-  for (let i = 0; i <= 30; i++) {
-    const t = i / 30;
-    hull.push([R0 + 180 + t * 600, 440 + Math.sin(t * Math.PI) * 50 - Math.pow(Math.abs(t - 0.5) * 2, 6) * 120]);
+  for (let i = 0; i <= 32; i++) {
+    const t = i / 32;
+    hull.push([150 + t * 680, 330 - Math.pow(Math.abs(t - 0.5) * 2, 5) * 120]);
   }
-  wob(hull, PENCIL, 3.5);
-  wob([[R0 + 200, 400], [R0 + 760, 400]], PENCIL, 3);
-  wob([[R0 + 180, 320], [R0 + 172, 300], [R0 + 150, 296], [R0 + 140, 312], [R0 + 160, 324], [R0 + 182, 320]], PENCIL, 3); // prow head
-  wob([[R0 + 140, 312], [R0 + 120, 318], [R0 + 140, 322]], PENCIL, 2);
-  wob([[R0 + 780, 320], [R0 + 800, 292], [R0 + 790, 276], [R0 + 772, 284], [R0 + 782, 300]], PENCIL, 3); // stern curl
+  wob(hull, INK, 7);
+  wob(hull.slice(3, 30).map(([x, y]) => [x, y - 46 + Math.pow(Math.abs((x - 490) / 340), 5) * 10] as [number, number]), INK, 5);
+  wob([[150, 210], [140, 184], [116, 176], [98, 192], [116, 208], [150, 214]], INK, 6); // dragon head
+  wob([[98, 192], [74, 198], [96, 206]], INK, 4); // tongue
+  disc(128, 190, 5, INK);
+  wob([[830, 210], [856, 172], [846, 146], [822, 152], [832, 176]], INK, 6); // stern curl
+  // Shields along the rail, alternating ink and red.
   for (let k = 0; k < 9; k++) {
-    const sx = R0 + 260 + k * 56;
-    wob(Array.from({ length: 13 }, (_, i) => [sx + 20 * Math.cos(i * 0.52), 408 + 20 * Math.sin(i * 0.52)] as [number, number]), k % 2 ? RED : INK, 2.4);
-    wob([[sx + 10, 430], [sx - 30, 500]], PENCIL, 2.2); // oars
+    const sx = 250 + k * 62;
+    ring(sx, 292, 24, 24, k % 2 ? RED : INK, 4.5, 16);
+    disc(sx, 292, 5, k % 2 ? RED : INK);
   }
-  // Mast and striped sail
-  wob([[R0 + 470, 400], [R0 + 470, 150]], PENCIL, 4);
-  wob([[R0 + 330, 175], [R0 + 610, 175]], PENCIL, 3);
-  const sail: [number, number][] = [[R0 + 335, 178], [R0 + 605, 178], [R0 + 620, 360], [R0 + 470, 380], [R0 + 320, 360]];
-  wob(sail, PENCIL, 3, true);
+  // Mast, yard and a striped sail.
+  wob([[490, 270], [490, 40]], INK, 7);
+  wob([[330, 60], [650, 60]], INK, 5);
+  const sail: [number, number][] = [[336, 64], [644, 64], [666, 240], [490, 256], [314, 240]];
   g.save();
   g.beginPath();
   g.moveTo(...sail[0]);
   for (const p of sail.slice(1)) g.lineTo(...p);
   g.closePath();
   g.clip();
-  for (let k = 0; k < 5; k += 2) {
-    g.fillStyle = 'rgba(160,36,30,0.18)';
-    g.fillRect(R0 + 320 + k * 60, 170, 60, 220);
-  }
+  g.fillStyle = 'rgba(168,30,24,0.55)';
+  for (let k = 0; k < 6; k += 2) g.fillRect(310 + k * 60, 50, 60, 220);
   g.restore();
-  write("Draugr's Wake", R0 + 300, 580, 46, INK, -0.03);
-  write('(sketch for the shelf model)', R0 + 300, 625, 28, PENCIL, -0.03);
+  wob(sail, INK, 6, true);
+  wob([[490, 40], [180, 300]], PENCIL, 2.4); // stays
+  wob([[490, 40], [800, 300]], PENCIL, 2.4);
+  write("Draugr's Wake", 160, 462, 50, INK, -0.02);
+  write('(shelf model)', 540, 460, 34, PENCIL, -0.02, 'normal');
 
   // To-do list
-  write('TO DO', R0 + 110, 740, 50, INK);
-  wob([[R0 + 108, 752], [R0 + 290, 750]], INK, 3);
+  write('TO DO', 110, 552, 58, INK);
+  wob([[106, 566], [300, 562]], INK, 5);
   const todos: [string, boolean][] = [
     ['paint goblin spears', true],
-    ['new AA batteries for clock', false],
+    ['batteries for clock', false],
     ['session 14 notes!!', false],
-    ['fix the hum on CRT #3', true],
-    ['order green dice set', false],
-    ['dust the longship', false],
+    ['fix hum on CRT #3', true],
+    ['order green dice', false],
   ];
   todos.forEach(([text, done], i) => {
-    const y = 830 + i * 68;
-    rect(R0 + 112, y - 30, 30, 30, INK, 2.4);
-    if (done) wob([[R0 + 116, y - 16], [R0 + 126, y - 4], [R0 + 150, y - 42]], RED, 4);
-    const w = write(text, R0 + 165, y, 38, INK);
-    if (done) wob([[R0 + 160, y - 12], [R0 + 170 + w, y - 14]], INK, 2.2);
+    const y = 634 + i * 60;
+    rect(112, y - 34, 34, 34, INK, 4.5);
+    if (done) wob([[116, y - 18], [128, y - 4], [156, y - 50]], RED, 7);
+    const w = write(text, 168, y, 44, INK);
+    if (done) wob([[164, y - 14], [172 + w, y - 16]], INK, 3.5);
   });
-  // Margin notes, rotated, and a couple of doodles.
-  write('raid fri 8pm!', R0 + 690, 790, 34, RED, -0.35);
+  // Margin notes: a red reminder and a doodled star.
+  write('raid fri', 760, 640, 44, RED, -0.3);
+  write('8pm!', 800, 690, 44, RED, -0.3);
   wob(Array.from({ length: 11 }, (_, i) => {
     const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
-    const rr = i % 2 ? 14 : 34;
-    return [R0 + 900 + Math.cos(a) * rr, 690 + Math.sin(a) * rr] as [number, number];
-  }), INK, 2.4);
-  write('ask Pim about', R0 + 640, 1250, 30, PENCIL, 0.05);
-  write('the lich mini', R0 + 650, 1290, 30, PENCIL, 0.05);
-  // A little dragon in the bottom corner: S-curve body, bat wing, spines.
-  const dx = R0 + 760;
-  const dy = 1120;
-  const body: [number, number][] = Array.from({ length: 20 }, (_, i) => {
-    const t = i / 19;
-    return [dx + t * 200, dy + Math.sin(t * Math.PI * 1.6) * 30];
-  });
-  wob(body, PENCIL, 3);
-  wob([[dx, dy], [dx - 30, dy - 22], [dx - 44, dy - 8], [dx - 24, dy + 6], [dx, dy]], PENCIL, 3);
-  wob([[dx - 20, dy - 18], [dx - 10, dy - 40]], PENCIL, 2);
-  wob([[dx + 70, dy + 20], [dx + 90, dy - 70], [dx + 110, dy - 30], [dx + 140, dy - 80], [dx + 150, dy - 20], [dx + 120, dy + 5]], PENCIL, 2.6);
-  for (let k = 1; k < 8; k++) wob([[dx + k * 25, body[k * 2][1] - 4], [dx + k * 25 + 6, body[k * 2][1] - 16]], PENCIL, 2);
-
-  // Coffee ring on the right page (the mug lives right there).
+    const rr = i % 2 ? 16 : 40;
+    return [880 + Math.cos(a) * rr, 790 + Math.sin(a) * rr] as [number, number];
+  }), INK, 4);
+  // Faint coffee ring in the top corner (the mug lives just behind).
   for (let k = 0; k < 3; k++) {
     g.beginPath();
-    g.strokeStyle = `rgba(120, 72, 30, ${0.16 - k * 0.04})`;
-    g.lineWidth = 7 - k * 2;
-    g.arc(R0 + 820, 300, 84 + k * 3, 0.3, Math.PI * 1.75);
+    g.strokeStyle = `rgba(120, 72, 30, ${0.2 - k * 0.05})`;
+    g.lineWidth = 8 - k * 2;
+    g.arc(940, 70, 74 + k * 3, 0.5, Math.PI * 1.9);
     g.stroke();
   }
+  g.restore();
 
-  // Gutter shading and soft page-edge darkening.
-  const gut = g.createLinearGradient(PW - 110, 0, PW + 110, 0);
+  // Gutter shading and soft page-edge darkening (pixels).
+  const gw = 150 * K;
+  const gut = g.createLinearGradient(PW - gw / 2, 0, PW + gw / 2, 0);
   gut.addColorStop(0, 'rgba(70,50,30,0)');
-  gut.addColorStop(0.45, 'rgba(70,50,30,0.32)');
+  gut.addColorStop(0.42, 'rgba(70,50,30,0.3)');
   gut.addColorStop(0.5, 'rgba(50,34,20,0.5)');
-  gut.addColorStop(0.55, 'rgba(70,50,30,0.32)');
+  gut.addColorStop(0.58, 'rgba(70,50,30,0.3)');
   gut.addColorStop(1, 'rgba(70,50,30,0)');
   g.fillStyle = gut;
-  g.fillRect(PW - 110, 0, 220, PH);
-  g.strokeStyle = 'rgba(110,84,50,0.18)';
-  g.lineWidth = 18;
+  g.fillRect(PW - gw / 2, 0, gw, PH);
+  g.strokeStyle = 'rgba(110,84,50,0.2)';
+  g.lineWidth = 24 * K;
   g.strokeRect(0, 0, c.width, PH);
 
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = 16;
   return t;
 }
 
@@ -366,8 +418,8 @@ function pencil(): Group {
 }
 
 /**
- * A big hardback sketchbook lying open: dungeon map on the left page, a longship doodle and a to-do list on the right,
- * margin notes, a coffee ring, a page corner curling up, a ribbon bookmark and a pencil.
+ * A big hardback sketchbook lying open: a bold ink dungeon map on the left page, a longship doodle and a to-do list on
+ * the right, margin notes, a coffee ring, a page corner curling up, a ribbon bookmark and a pencil in the gutter.
  */
 export function sketchbook(): Group {
   const g = new Group();
@@ -385,7 +437,7 @@ export function sketchbook(): Group {
   // Page blocks and the top sheets (the right one curls at its outer corner).
   for (const s of [-1, 1] as const) {
     g.add(mesh(stackGeo(s), edges, s * 0.0015, 0, 0));
-    g.add(mesh(sheetGeo(s, s === 1 ? 0.024 : 0.008), paper, s * 0.0015, 0.0002, 0, false));
+    g.add(mesh(sheetGeo(s, s === 1 ? 0.016 : 0.006), paper, s * 0.0015, 0.0002, 0, false));
   }
 
   // Ribbon bookmark: out of the gutter, across the right page, over the front edge and onto the desk.
@@ -400,10 +452,10 @@ export function sketchbook(): Group {
   ]);
   g.add(mesh(ribbonGeo(ribbon, 0.0048), new MeshPhysicalMaterial({ color: '#5e0e18', roughness: 0.5, sheen: 1, sheenColor: '#c04050', side: DoubleSide }), 0, 0, 0, false));
 
-  // Pencil resting diagonally on the right page.
+  // Pencil lying in the gutter along the spine, where it hides none of the drawings.
   const p = pencil();
-  p.position.set(PAGE_W * 0.55, pageTop(0.55) + 0.0038, 0.035);
-  p.rotation.y = 0.55;
+  p.position.set(-0.0125, pageTop(0.0125 / PAGE_W) + 0.0036, 0.008);
+  p.rotation.y = Math.PI / 2 + 0.03;
   g.add(p);
 
   g.name = 'sketchbook';

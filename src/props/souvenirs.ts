@@ -609,8 +609,8 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   group.add(lamp.group);
 
   const book = sketchbook();
-  book.position.set(-0.37, deskY + 0.001, 0.44);
-  book.rotation.y = 0.1;
+  book.position.set(-0.43, deskY + 0.001, 0.418); // left of the keyboard, in front of the mug
+  book.rotation.y = 0.03;
   group.add(book);
 
   const cat = luckyCat(fx);
