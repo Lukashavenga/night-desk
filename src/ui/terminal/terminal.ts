@@ -9,17 +9,8 @@ import { feedback, isMuted, setMuted } from './feedback';
 import { icon, type IconName } from './icons';
 import './terminal.css';
 import dungeonUrl from '../../../assets/terminal/dungeon.png';
-import realmUrl from '../../../assets/terminal/realm.jpg';
-import eyesUrl from '../../../assets/channels/red-eye.jpg';
-
-/** Thin filigree corner (top-left orientation; CSS mirrors it). Static markup. */
-const ORN_C = `<svg viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 62V18C2 9 9 2 18 2h44"/><path d="M8 62V22c0-8 6-14 14-14h40"/><path d="M14 30c0-9 7-16 16-16M2 18c8 0 12 4 12 12M18 2c0 8 4 12 12 12"/><circle cx="14" cy="14" r="3"/><path d="M22 22l6 6M30 14c4 2 6 6 6 10M14 30c2 4 6 6 10 6"/></svg>`;
-/** Vertical vine flourish at the bottom of the rail. */
-const ORN_V = `<svg viewBox="0 0 40 90" width="40" height="90" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M20 0v90M20 20c-10 0-14 8-14 14M20 20c10 0 14 8 14 14M20 46c-8 2-12 8-12 14M20 46c8 2 12 8 12 14M20 70c-5 0-8 4-8 8M20 70c5 0 8 4 8 8"/><path d="M14 8l6-6 6 6-6 6z"/></svg>`;
-/** Occult sigil: circle, triangle, eye and crescents, drawn faintly behind the quest cards. */
-const SIGIL = `<svg viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="100" cy="100" r="92" stroke-dasharray="2 4"/><circle cx="100" cy="100" r="78"/><path d="M100 22L168 140H32Z"/><path d="M100 178L32 60h136Z" opacity="0.5"/><path d="M66 100c18-20 50-20 68 0-18 20-50 20-68 0Z"/><circle cx="100" cy="100" r="9"/><path d="M48 120a14 14 0 1 0 0-26 11 11 0 1 1 0 26ZM152 94a14 14 0 1 0 0 26 11 11 0 1 1 0-26Z"/><path d="M100 0v22M100 178v22M0 100h22M178 100h22"/></svg>`;
-/** Pixel silhouette of a ruined castle on a crag (bottom-right of the quest window). */
-const RUIN = `<svg viewBox="0 0 160 90" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true"><path d="M0 90V80h6v-4h8v-6h6v-4h8V50h-2v-4h2v-2h2v2h2v-2h2v2h2v4h-2v18h4V40h-2v-4h2v-3h2v3h2v-3h2v3h2v4h-2v20h6V30h-3v-5h3v-3h2v3h2v-3h2v3h2v-3h2v3h3v5h-3v6l2-12h1l2-6 2 6h1l2 12V30h-3v-5h3v-3h2v3h2v-3h2v3h3v5h-3v34h8V52h-2v-4h2v-2h2v2h2v-2h2v2h2v4h-2v14h8v4h8v6h10v4h12v10Z"/><path d="M58 90V74q8-10 16 0v16Zm26 0V76q6-8 12 0v14ZM38 60h3v5h-3Zm10-10h3v5h-3Zm28-12h3v6h-3Zm26 4h3v6h-3Z" fill="#000" opacity="0.55"/></svg>`;
+import realmUrl from '../../../assets/terminal/fjord-banner.jpg';
+import eyesUrl from '../../../assets/terminal/speaker.jpg';
 
 type View = 'quests' | 'scrolls' | 'inbox' | 'vault' | 'usage';
 type Modal = { kind: 'inspect'; id: string } | { kind: 'edit'; id?: string; prefill?: string } | { kind: 'note'; id?: string; prefill?: string };
@@ -212,9 +203,8 @@ export class Terminal {
           <span class="tm-railmark">${icon('eye', 30)}</span>
           ${VIEWS.map((v) => `<button class="tm-railbtn" data-view="${v.id}" title="${v.label} (${v.key})" aria-label="${v.label}">${icon(v.icon, 30)}</button>`).join('')}
           <button class="tm-railbtn" data-act="sound" title="Sound" aria-label="Toggle sound">${icon('gear', 30)}</button>
-          <span class="tm-railorn">${ORN_V}</span>
         </nav>
-        <span class="tm-orn tl">${ORN_C}</span><span class="tm-orn tr">${ORN_C}</span><span class="tm-orn bl">${ORN_C}</span><span class="tm-orn br">${ORN_C}</span>
+        <span class="tm-orn tl"></span><span class="tm-orn tr"></span><span class="tm-orn bl"></span><span class="tm-orn br"></span>
         <header class="tm-menubar"></header>
         <div class="tm-desktop" style="--wall:url(${dungeonUrl})">
           <section class="tm-realm" aria-label="The realm">
@@ -222,10 +212,10 @@ export class Terminal {
             <div class="tm-realmfade"></div>
             <div class="tm-narrate"><span class="tm-nc tl"></span><span class="tm-nc tr"></span><span class="tm-nc bl"></span><span class="tm-nc br"></span><p class="tm-ntext"></p></div>
             <img class="tm-realmeyes" src="${eyesUrl}" alt="" />
-            <span class="tm-orn sm tl">${ORN_C}</span><span class="tm-orn sm tr">${ORN_C}</span>
-            <div class="tm-realmtag">THE_REALM.PCX</div>
+            <span class="tm-speaker">VESPER</span>
+            <div class="tm-realmtag">LONGSHIP.PCX</div>
           </section>
-          ${this.win('main', 'QUESTS.EXE', 'code', `<div class="tm-sigil" aria-hidden="true">${SIGIL}</div><div class="tm-ruin" aria-hidden="true">${RUIN}</div><div class="tm-tabs" role="tablist"></div><div class="tm-toolbar"></div><div class="tm-content" tabindex="-1"></div>`, 'tm-main', ['min', 'max', 'close'])}
+          ${this.win('main', 'QUESTS.EXE', 'code', `<div class="tm-tabs" role="tablist"></div><div class="tm-toolbar"></div><div class="tm-content" tabindex="-1"></div>`, 'tm-main', ['min', 'max', 'close'])}
           <div class="tm-side">${SIDE.map((s, i) => this.win(s.id, s.file, s.icon, `<div class="tm-sidebody" data-side="${s.id}"></div>`, `tm-sidewin`).replace('class="tm-win', `style="--d:${0.12 + (i + 1) * 0.09}s" class="tm-win`)).join('')}</div>
         </div>
         <footer class="tm-taskbar">
