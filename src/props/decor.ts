@@ -342,7 +342,7 @@ export function buildDecor(opts: { particles: number }): Decor {
   group.add(kb.group);
 
   const mug = mugWithSteam(opts.particles);
-  mug.group.position.set(-0.4, deskY, 0.3);
+  mug.group.position.set(-0.4, deskY, 0.265); // just behind the open sketchbook
   mug.group.name = 'mug';
   mug.group.rotation.y = 0.6;
   group.add(mug.group);
@@ -362,15 +362,16 @@ export function buildDecor(opts: { particles: number }): Decor {
 
   group.add(books());
 
+  // The controller photo stands back left of the mug, clear of it and the sketchbook.
   const frame = photoFrame();
-  frame.position.set(-1.0, deskY, 0.1);
+  frame.position.set(-0.76, deskY, 0.19);
   frame.name = 'photo_frame';
-  frame.rotation.y = 0.35;
+  frame.rotation.y = 0.42;
   group.add(frame);
-  // The cats, framed at the front of the desk.
+  // The cats, framed under the desk lamp.
   const cats = photoFrame(catsUrl, 0.12, 0.16);
-  cats.position.set(-0.36, deskY, 0.44);
-  cats.rotation.y = 0.28;
+  cats.position.set(-1.0, deskY, 0.1);
+  cats.rotation.y = 0.35;
   cats.name = 'photo_frame_cats';
   group.add(cats);
 

@@ -25,7 +25,6 @@ import { FloatText } from './props/floatText';
 import { LedClock } from './props/ledClock';
 import { Viking } from './props/viking';
 import { Stickies } from './ui/stickies';
-import { WeatherCube } from './props/weatherCube';
 import { buildSetDressing } from './props/souvenirs';
 import { Terminal } from './ui/terminal/terminal';
 import { addContactShadows } from './props/contactShadows';
@@ -89,19 +88,13 @@ async function main(): Promise<void> {
     syncScreens();
   });
 
-  // Desk props: decor, clock, weather gadget, d20, viking bobblehead.
+  // Desk props: decor, clock, d20, viking bobblehead.
   const decor = buildDecor({ particles: quality.particles });
   scene.add(decor.group);
   const clock = new LedClock();
   clock.group.position.set(0.88, ROOM.deskTop, 0.33);
   clock.group.rotation.y = -0.32;
   scene.add(clock.group);
-  const weatherCube = new WeatherCube();
-  weatherCube.group.position.set(-0.58, ROOM.deskTop, 0.33);
-  weatherCube.group.rotation.y = 0.18;
-  weatherCube.group.scale.setScalar(1.15);
-  scene.add(weatherCube.group);
-  weather.onChange((w) => weatherCube.setWeather(w));
   let elapsed = 0;
   const d20 = new D20(fx, (n) => n === 20 && decor.celebrate(elapsed), 0.032);
   d20.group.position.set(0.54, ROOM.deskTop + 0.002, 0.45);
@@ -113,7 +106,7 @@ async function main(): Promise<void> {
 
   clock.group.name = 'led_clock';
   addContactShadows(scene, [
-    'viking', 'weather_cube', 'led_clock', 'mug', 'keyboard', 'photo_frame', 'lamp', 'lucky_cat', 'goblin_mini',
+    'viking', 'led_clock', 'mug', 'keyboard', 'photo_frame', 'photo_frame_cats', 'lamp', 'lucky_cat', 'goblin_mini',
     'rubber_duck', 'cassettes', 'mouse', 'headphones', 'lantern', 'snow_globe', 'longship_model', 'sketchbook',
   ]);
 
@@ -256,7 +249,6 @@ async function main(): Promise<void> {
     outside.update(t, sky, renderer, hero.camera);
     decor.update(t, dt, sky);
     clock.update(date);
-    weatherCube.update(t);
     d20.update(t);
     viking.update(dt, t);
     dressing.update(t);
