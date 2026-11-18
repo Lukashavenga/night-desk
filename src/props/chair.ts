@@ -13,12 +13,14 @@ import { blob } from './contactShadows';
  *
  * The knit is drawn stitch by stitch into a height field covering the whole throw (no repeats): rope and plait
  * cables of plied stockinette V-stitches crossing over and under each other, set in recessed reverse-stockinette
- * gutters, with seed-stitch selvedges and garter borders. Colour follows the knitted rows, so the oatmeal and
- * ochre hem stripes interlock stitch by stitch the way real stripes do. From the height field come the albedo
- * (heathered plies, tweed flecks, cavity shading), a detail normal map and the low-frequency relief that
- * displaces the mesh. The drape maps arc length across the throw onto weighted folds, so the folds pull the
- * width in instead of stretching the stitches. Rolled I-cord selvedges, shell fuzz for the woolly halo and
- * wrapped tassels finish it.
+ * gutters, with seed-stitch selvedges and garter borders. The fall facing the room is worked in Nordic stranded
+ * colourwork instead, charted stitch by stitch on a deep forest ground: a band of eight-pointed stars where it
+ * turns over the top roll, a gold rampant lion between diamonds and a zigzag border. Elsewhere colour follows the
+ * knitted rows, so the oatmeal and ochre hem stripes interlock stitch by stitch the way real stripes do. From the
+ * height field come the albedo (heathered plies, tweed flecks, cavity shading), a detail normal map and the
+ * low-frequency relief that displaces the mesh. The drape maps arc length across the throw onto weighted folds,
+ * so the folds pull the width in instead of stretching the stitches. Rolled I-cord selvedges, shell fuzz for the
+ * woolly halo and wrapped tassels finish it.
  */
 
 function rng(seed: number) {
@@ -50,25 +52,85 @@ const PY = 18;
 /** Chair back dimensions the throw is shaped around (must match chairWithBlanket). */
 const CH_W = 0.6;
 const CH_H = 0.66;
-const FRONT_DROP = 0.25;
-const BACK_DROP = 0.33;
+const FRONT_DROP = 0.46; // the fall facing the room, long enough to carry the colourwork crest
+const BACK_DROP = 0.24;
 const R_OUT = 0.086; // half-depth of the throw's profile over the chair back
 const R_UP = 0.038; // how far the top roll rises above the chair's top
 const ARC = (Math.PI / 2) * (3 * (R_OUT + R_UP) - Math.sqrt((3 * R_OUT + R_UP) * (R_OUT + 3 * R_UP))); // half-ellipse over the top (Ramanujan)
 const NR = Math.round((FRONT_DROP + ARC + BACK_DROP) / ROW_H);
 const L = NR * ROW_H;
 
-/** Moss heather, oatmeal, ochre, rust (tweed flecks only). */
-const YARN = ['#64714a', '#c8b893', '#a5762f', '#7e4430'].map((c) => new Color(c));
+/** Moss heather, oatmeal, ochre, rust; then the colourwork's deep forest ground and old-gold contrast. */
+const YARN = ['#64714a', '#c8b893', '#a5762f', '#7e4430', '#515f38', '#c7963f'].map((c) => new Color(c));
 const YARN_SRGB = YARN.map((c) => c.clone().convertLinearToSRGB());
 
-/** Yarn per row: garter borders in oatmeal, then ochre and oatmeal stripes, then moss for the body. */
+/**
+ * Stranded-colourwork chart for the front fall, one character per stitch, top row first (toward the chair's top
+ * roll). From the top: a gold-ruled band of Nordic stars where the fall turns over the top roll (the part the hero
+ * cameras see), a gold rampant lion between diamonds, and a zigzag border above the garter hem.
+ * `.` forest ground, `G` gold, `o` oatmeal, `r` rust (tongue and claws).
+ */
+const CHART = [
+  '.............................',
+  'GGGGGGGGGGGGGGGGGGGGGGGGGGGGG',
+  '....o.........o.........o....',
+  '.o..o..o...o..o..o...o..o..o.',
+  '..o.o.o.....o.o.o.....o.o.o..',
+  '...ooo...G...ooo...G...ooo...',
+  '.oooGoooG.GoooGoooG.GoooGooo.',
+  '...ooo...G...ooo...G...ooo...',
+  '..o.o.o.....o.o.o.....o.o.o..',
+  '.o..o..o...o..o..o...o..o..o.',
+  '....o.........o.........o....',
+  'GGGGGGGGGGGGGGGGGGGGGGGGGGGGG',
+  '...........GG................',
+  '..........GGGGG..............',
+  '..o......GGGGGGG..........o..',
+  '.o.o....GG.GGGGGG........o.o.',
+  'o.G.o.GGGGGGGGGGG...GG..o.G.o',
+  '.o.o...rrGGGGGGGG..GGGG..o.o.',
+  '..o.....GGGGGGGGG...GG....o..',
+  '...........GGGGGGG...G.......',
+  '......GGGGGGGGGGGG...G.......',
+  '......rG...GGGGGGG...G.......',
+  '............GGGGGGG..G.......',
+  '.......GGGGGGGGGGGG..G.......',
+  '......rG.....GGGGGG..G.......',
+  '..............GGGGG.G........',
+  '..o...........GGGGGGG.....o..',
+  '.o.o.........GGGGGGG.....o.o.',
+  'o.G.o...GGGGGGGG.GGG....o.G.o',
+  '.o.o...rGG.......GG......o.o.',
+  '..o..............GG.......o..',
+  '.................GG..........',
+  '................rGGGG........',
+  '.............................',
+  'GGGGGGGGGGGGGGGGGGGGGGGGGGGGG',
+  '..o...o...o...o...o...o...o..',
+  '.o.o.o.o.o.o.o.o.o.o.o.o.o.o.',
+  'o...o...o...o...o...o...o...o',
+  'GGGGGGGGGGGGGGGGGGGGGGGGGGGGG',
+  '.............................',
+];
+/** Rows of the front fall worked in colourwork stockinette, above the 4-row garter hem. */
+const CW0 = 4;
+const CW1 = CW0 + CHART.length;
+const CHART_YARN: Record<string, number> = { '.': 4, G: 5, o: 1, r: 3 };
+
+/** Yarn per row: garter borders in oatmeal; ochre and oatmeal stripes at the back hem; moss for the body. */
 function yarnOfRow(row: number): number {
   const rd = Math.min(row, NR - 1 - row);
   if (rd < 4) return 1;
+  if (row < CW1) return 0;
   if (rd === 5 || rd === 6 || rd === 7) return 2;
   if (rd === 9 || rd === 10) return 1;
   return 0;
+}
+
+/** Yarn of one stitch: the chart inside the colourwork band (col ≥ 0), else by row. */
+function yarnAt(row: number, col: number): number {
+  if (col >= 0 && row >= CW0 && row < CW1) return CHART_YARN[CHART[CW1 - 1 - row][Math.min(NC - 1, col)]] ?? 4;
+  return yarnOfRow(row);
 }
 
 type Kind = 'seed' | 'purl' | 'rope' | 'ropeR' | 'braid';
@@ -82,7 +144,7 @@ const PANELS: Panel[] = [];
     const slots = kind === 'braid' ? 3 : 2;
     const period = kind === 'braid' ? 4 : 6;
     const dur = kind === 'braid' ? 3.2 : 4.6;
-    const panel: Panel = { kind, x0, w, slots, period, dur, off: 13 + (kind === 'ropeR' ? 3 : 0), perms: [], cross: [] };
+    const panel: Panel = { kind, x0, w, slots, period, dur, off: CW1 + 3 + (kind === 'ropeR' ? 3 : 0), perms: [], cross: [] };
     if (cable) {
       // perms[k][slot] = strand in that slot before crossing k. Rope cables always cross the same way (a twisted
       // rope, mirrored on the right-hand cable); the plait alternately carries an outer strand over the middle.
@@ -111,7 +173,8 @@ const panelAt = (cx: number) => {
 // Stitch height functions (metric; heights ~0..1). They report the owning row and ply phase through S.
 // ---------------------------------------------------------------------------------------------------------------
 
-const S = { h: 0, row: 0, ply: 0, ao: 1 };
+/** col is the owning stitch column inside the colourwork band (-1 elsewhere: colour follows the row). */
+const S = { h: 0, row: 0, ply: 0, ao: 1, col: -1 };
 const LEG_R = 0.27 * ST_W;
 
 /** One yarn leg from a to b: rounded cross-section, two plies twisting along it. */
@@ -192,6 +255,17 @@ function knitAt(cx: number, ry: number): void {
   const p = panelAt(cx);
   const col = Math.floor(cx);
   S.ao = 1;
+  S.col = -1;
+  if (ry >= CW0 && ry < CW1) {
+    // Stranded colourwork: flat stockinette right across, contrast stitches a touch smaller where the floats
+    // behind them draw the fabric in.
+    const v = knitV((cx - col) * ST_W, ry, col);
+    const c = yarnAt(S.row, col);
+    S.h = 0.24 + 0.62 * v * (c === 4 || c === 0 ? 1 : 0.94);
+    S.col = col;
+    S.ao = 0.94;
+    return;
+  }
   if (rd < 4) {
     // Garter border: alternate rows of knit Vs and raised purl ridges.
     const k = 0.12 + 0.5 * knitV((cx - col) * ST_W, ry, col, (r) => (r & 1) === 0);
@@ -392,7 +466,7 @@ function knitTextures(): Knit {
       const i = y * W + x;
       hgt[i] = S.h;
       const row = Math.max(0, Math.min(NR - 1, S.row));
-      yarn[i] = yarnOfRow(row);
+      yarn[i] = yarnAt(row, S.col);
       ply[i] = S.ply;
       sid[i] = row * 64 + Math.floor(cx);
       ao[i] = S.ao;
