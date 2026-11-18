@@ -448,18 +448,23 @@ export function buildSetDressing(fx: FloatText): SetDressing {
     const z = x < 0.94 ? 0.022 * s((x - 0.892) / 0.02) : 0.022 + 0.006 * s((x - 0.94) / 0.045);
     return z / oniS;
   });
-  oni.position.set(oniX, 1.98, ROOM.wallZ + 0.003);
+  oni.position.set(oniX, 1.8, ROOM.wallZ + 0.003);
   oni.scale.setScalar(oniS);
   // The big poster under the pink neon tube, and more taped up around it.
   // Hung from the walnut picture rail (2.56 m) on brass hooks and cords.
-  const big = framedArt(vampiresUrl, 0.42, 0.315, { style: 'walnut', mat: 0.035, moulding: 0.048, hangFrom: 2.56 - 2.02 });
-  big.position.set(0.2, 2.02, ROOM.wallZ + 0.03);
+  // The centrepiece: 1.3x, centred over the big CRT with its top at the gallery line (2.25 m, the top of the
+  // landscape hero frame); the helmet on the tube sits in front of its lower edge, as in the references.
+  const bigS = 1.3;
+  const bigY = 2.25 - (0.315 / 2 + 0.035 + 0.048) * bigS;
+  const big = framedArt(vampiresUrl, 0.42 * bigS, 0.315 * bigS, { style: 'walnut', mat: 0.035 * bigS, moulding: 0.048 * bigS, hangFrom: 2.56 - bigY });
+  big.position.set(0, bigY, ROOM.wallZ + 0.03);
   big.rotation.z = 0;
   group.add(big);
-  // Between the knight painting's two cords, clear of the picture rail and the picture light below.
-  const lich = framedArt(lichUrl, 0.19, 0.27, { style: 'black', mat: 0.028, moulding: 0.022, crop: [0.53, 1, 0.235, 0], tilt: 0.03 });
-  lich.position.set(0.66, 2.36, ROOM.wallZ + 0.03);
-  lich.scale.setScalar(0.85);
+  // Beside the knight painting on the same top line, clear of the fluted pilaster (x 0.985); its own rail cords.
+  const lichS = 0.85;
+  const lichY = 2.25 - (0.135 + 0.028 + 0.022) * lichS;
+  const lich = framedArt(lichUrl, 0.19 * lichS, 0.27 * lichS, { style: 'black', mat: 0.028 * lichS, moulding: 0.022 * lichS, crop: [0.53, 1, 0.235, 0], hangFrom: 2.56 - lichY });
+  lich.position.set(0.858, lichY, ROOM.wallZ + 0.03);
   group.add(lich);
 
   oni.rotation.z = -0.03;

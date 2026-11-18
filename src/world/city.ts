@@ -1,10 +1,10 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, ExtrudeGeometry, Group, Matrix4, Mesh, MeshBasicMaterial,
-  ShaderMaterial, SphereGeometry, Vector3,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, ExtrudeGeometry, Group, Matrix4,
+  Mesh, MeshBasicMaterial, Points, PointsMaterial, ShaderMaterial, SphereGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  bikeGeometry, bridgeDeckY, bridgeParts, CELL_MOTTLED, elm, gableShape, gableTrimShape, lampPost, plain, QUAY_Y, rng, slab, tag,
+  bikeGeometry, bridgeBulbs, bridgeDeckY, bridgeParts, CELL_MOTTLED, elm, gableShape, gableTrimShape, lampPost, plain, QUAY_Y, rng, slab, tag,
   WATER_Y, type BridgeSpec, type GableKind,
 } from './cityParts';
 import { ATLAS_COLS, ATLAS_ROWS, buildFacadeAtlas } from './facades';
@@ -41,7 +41,8 @@ const KINDS: GableKind[] = ['step', 'bell', 'neck', 'spout', 'cornice', 'bell', 
 export interface City {
   group: Group;
   material: ShaderMaterial;
-  update(t: number, cityLights: number, sunIntensity: number, ambient: number): void;
+  /** `dusk` 0..1 switches the street lamps, bridge bulbs and the first windows on from ~35 min before sunset. */
+  update(t: number, cityLights: number, sunIntensity: number, ambient: number, dusk?: number): void;
 }
 
 interface RowSpec {
@@ -250,6 +251,7 @@ export function buildCity(): City {
       uFacade: { value: albedo },
       uMask: { value: mask },
       uCityLights: { value: 0 },
+      uDusk: { value: 0 },
       uSunI: { value: 1 },
       uAmbientK: { value: 1 },
       uQuayY: { value: QUAY_Y },
@@ -278,7 +280,7 @@ export function buildCity(): City {
     fragmentShader: /* glsl */ `
       ${SKY_GLSL}
       uniform sampler2D uFacade, uMask;
-      uniform float uCityLights, uSunI, uAmbientK, uQuayY;
+      uniform float uCityLights, uDusk, uSunI, uAmbientK, uQuayY;
       uniform vec2 uAtlas;
       varying vec2 vUv;
       varying vec3 vNormalW;
@@ -344,7 +346,8 @@ export function buildCity(): City {
         col += alb * vec3(1.0, 0.58, 0.28) * spill * 0.5;
 
         // Windows switch on one by one: a few at sundown, most by night.
-        float frac = uCityLights * 0.5 + 0.05 * smoothstep(0.25, 0.03, uSunDir.y);
+        // From ~35 min before sunset a random fifth of the windows are already lit; most by night.
+        float frac = max(uCityLights * 0.5 + 0.05 * smoothstep(0.25, 0.03, uSunDir.y), 0.2 * uDusk);
         float on = isWin * step(0.02, win) * step(win, frac);
         vec3 warm = mix(vec3(1.0, 0.52, 0.2), vec3(1.0, 0.8, 0.52), fract(win * 17.0));
         float tv = step(0.94, fract(win * 53.0));
@@ -375,6 +378,34 @@ export function buildCity(): City {
   glowMesh.layers.enable(REFLECT_LAYER);
   group.add(glowMesh);
 
+  // Soft halos: a warm bloom round every lantern, and the bulb strings outlining the bridge arches and parapet.
+  // Additive points (two draw calls), reflected in the canal with the rest of the city.
+  const haloTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.12, 'rgba(255,230,190,0.85)');
+    grad.addColorStop(0.35, 'rgba(255,170,90,0.25)');
+    grad.addColorStop(1, 'rgba(255,140,60,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    return new CanvasTexture(c);
+  })();
+  const halos = (pts: Vector3[], size: number) => {
+    const m = new PointsMaterial({ map: haloTex, size, sizeAttenuation: true, transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false, color: 0 });
+    const p = new Points(new BufferGeometry().setFromPoints(pts), m);
+    p.frustumCulled = false;
+    p.layers.enable(REFLECT_LAYER);
+    group.add(p);
+    return m;
+  };
+  const lampHalo = halos(lanterns, 2.4);
+  const bulbHalo = halos(bridgeBulbs(bridge), 0.55);
+  const warmLamp = new Color(1.0, 0.62, 0.3);
+  const warmBulb = new Color(1.0, 0.72, 0.42);
+
   // --- A canal tour boat drifting along -----------------------------------------------------------
   const boat = new Group();
   {
@@ -400,14 +431,19 @@ export function buildCity(): City {
   return {
     group,
     material,
-    update(t, cityLights, sunIntensity, ambient) {
+    update(t, cityLights, sunIntensity, ambient, dusk = 0) {
       const dt = Math.min(0.1, Math.max(0, t - lastT));
       lastT = t;
       const u = material.uniforms;
       u.uCityLights.value = cityLights;
       u.uSunI.value = sunIntensity;
       u.uAmbientK.value = ambient;
-      glowMat.color.setScalar(0.06 + cityLights * 2.2);
+      u.uDusk.value = dusk;
+      // Lamps switch on at dusk (photocells), then brighten as the sky darkens around them.
+      const lamps = Math.max(cityLights, dusk * 0.55);
+      glowMat.color.setScalar(0.06 + lamps * 2.2);
+      lampHalo.color.copy(warmLamp).multiplyScalar(lamps * 1.1);
+      bulbHalo.color.copy(warmBulb).multiplyScalar(lamps * 1.6);
       boat.position.x += (boat.userData.speed as number) * dt;
       if (boat.position.x > 80) boat.position.x = -160;
       boat.position.y = WATER_Y + 0.45 + Math.sin(t * 0.8) * 0.05;

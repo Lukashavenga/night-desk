@@ -355,7 +355,7 @@ export function buildDecor(opts: { particles: number }): Decor {
   group.add(lights.group);
 
   const neon = neonSign();
-  neon.group.position.set(0.2, 2.31, ROOM.wallZ + 0.08);
+  neon.group.position.set(0, 2.31, ROOM.wallZ + 0.08); // over the centre print (souvenirs.ts), top at 2.25
   neon.group.rotation.y = 0;
   group.add(neon.group);
 

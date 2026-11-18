@@ -12,6 +12,9 @@ export const skyUniforms = {
   /** Where the moon is drawn (real position, nudged into the window frame; see outside.ts). */
   uMoonDir: { value: new Vector3(0, -1, 0) },
   uMoonPhase: { value: 0.5 },
+  /** Where the sun disc is drawn (real bearing, lifted just clear of the roofline; see outside.ts) and how much. */
+  uSunDiscDir: { value: new Vector3(0, 1, 0) },
+  uSunDiscShow: { value: 0 },
   /** Moon disc visibility 0..1 (up, and dark enough to notice). */
   uMoonShow: { value: 0 },
   /** Moonlight on clouds, mist and water 0..1 (phase, altitude, cloud cover). */
@@ -38,6 +41,8 @@ export interface SkyExtras {
   fog: number;
   rain: number;
   mist: number;
+  sunDiscDir?: Vector3;
+  sunDiscShow?: number;
 }
 
 export function updateSkyUniforms(s: SkyState, t: number, x?: SkyExtras): void {
@@ -49,6 +54,8 @@ export function updateSkyUniforms(s: SkyState, t: number, x?: SkyExtras): void {
   u.uSunDir.value.copy(s.sunDir);
   u.uMoonDir.value.copy(x?.moonDir ?? s.moonDir);
   u.uMoonPhase.value = s.moonPhase;
+  u.uSunDiscDir.value.copy(x?.sunDiscDir ?? s.sunDir);
+  u.uSunDiscShow.value = x?.sunDiscShow ?? 0;
   u.uMoonShow.value = x?.moonShow ?? 0;
   u.uMoonLit.value = x?.moonLit ?? 0;
   u.uStars.value = s.stars;
@@ -68,8 +75,8 @@ export function updateSkyUniforms(s: SkyState, t: number, x?: SkyExtras): void {
  *   atmos(worldPos)    aerial haze + canal mist + sun/lamp in-scatter: vec4(colour, transmittance)
  */
 export const SKY_GLSL = /* glsl */ `
-uniform vec3 uZenith, uHorizon, uGlow, uSunColor, uSunDir, uMoonDir;
-uniform float uMoonPhase, uMoonShow, uMoonLit, uStars, uNight, uCloud, uFog, uRain, uMist, uCity, uWaterY, uQuayLevel, uSkyTime;
+uniform vec3 uZenith, uHorizon, uGlow, uSunColor, uSunDir, uMoonDir, uSunDiscDir;
+uniform float uSunDiscShow, uMoonPhase, uMoonShow, uMoonLit, uStars, uNight, uCloud, uFog, uRain, uMist, uCity, uWaterY, uQuayLevel, uSkyTime;
 
 float skyHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float skyNoise(vec2 p) {
@@ -107,15 +114,49 @@ float sf5(vec2 p) {
   return v / 0.96875;
 }
 
+/** Where the eye reads the sun: the drawn disc while it shows (glow, rays and cloud lighting follow it). */
+vec3 sunView() { return normalize(mix(uSunDir, uSunDiscDir, uSunDiscShow)); }
+
+/** 0..1 from the golden hour (sun ~12 deg) through sunset to deep dusk (~-10 deg), when the sky goes saturated. */
+float duskK() { return smoothstep(0.21, 0.04, uSunDir.y) * smoothstep(-0.2, -0.03, uSunDir.y); }
+
+/**
+ * The sun's glow, pushed from peach toward crimson through the dusk window and dimmed: at full strength the glow
+ * (and the cloud light it drives) tone-maps to a bleached peach that buries the saturated gradient.
+ */
+vec3 duskGlow() {
+  float l = dot(uGlow, vec3(0.2126, 0.7152, 0.0722));
+  vec3 crim = vec3(1.0, 0.3, 0.1) / 0.4021 * l;
+  float k = duskK() * (1.0 - uFog);
+  return mix(uGlow, crim, k * 0.75) * mix(1.0, 0.4, k);
+}
+
 vec3 skyGradient(vec3 d) {
   float h = d.y;
   vec3 col = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.5));
+  // Sundown palette: crimson-orange at the horizon, magenta through the low sky the window shows (~6..13 deg),
+  // violet overhead. Matches the sky's own brightness so exposure and haze stay where they were.
+  float dk = duskK() * (1.0 - 0.75 * smoothstep(0.5, 1.0, uCloud)) * (1.0 - uFog * 0.8) * (1.0 - uRain * 0.7);
+  if (dk > 0.001) {
+    float t = clamp(h / 0.36, 0.0, 1.0);
+    float set = smoothstep(0.02, -0.12, uSunDir.y); // after sunset the colours deepen and the horizon dims
+    vec3 cHor = mix(vec3(1.0, 0.16, 0.035), vec3(0.62, 0.06, 0.05), set);
+    vec3 cMid = mix(vec3(0.62, 0.075, 0.2), vec3(0.3, 0.04, 0.16), set);
+    vec3 cZen = mix(vec3(0.085, 0.03, 0.2), vec3(0.04, 0.016, 0.11), set);
+    vec3 dc = t < 0.42 ? mix(cHor, cMid, smoothstep(0.0, 0.42, t)) : mix(cMid, cZen, smoothstep(0.42, 1.0, t));
+    float lum0 = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float lum1 = dot(dc, vec3(0.2126, 0.7152, 0.0722));
+    dc *= clamp(lum0 / max(lum1, 1e-3), 0.5, 1.5) * 0.6; // a little darker: saturated, not pastel, after tone mapping
+    col = mix(col, dc, dk * smoothstep(-0.25, 0.0, h));
+  }
   // Below the horizon: fade the horizon colour darker (seen only in reflections / gaps).
   col = mix(col, uHorizon * 0.55, smoothstep(0.0, -0.25, h));
-  float sd = max(dot(d, uSunDir), 0.0);
+  float sd = max(dot(d, sunView()), 0.0);
   float band = exp(-abs(h) * 5.0);
   float sunUp = smoothstep(-0.2, 0.02, uSunDir.y);
-  col += uGlow * sunUp * (pow(sd, 6.0) * 0.55 + pow(sd, 1.5) * 0.35 * band);
+  // Through the dusk window the glow is crimson and tighter, so the saturated gradient and the disc show through.
+  float soft = mix(1.0, 0.55, duskK());
+  col += duskGlow() * sunUp * (pow(sd, 6.0) * 0.55 * soft + pow(sd, 1.5) * 0.35 * band * soft * soft);
   // Soft dusk glow along the whole western horizon after sunset.
   col += uGlow * 0.25 * band * smoothstep(0.1, -0.15, uSunDir.y) * smoothstep(-0.35, -0.02, uSunDir.y);
   return col;
@@ -123,8 +164,9 @@ vec3 skyGradient(vec3 d) {
 
 /** Shafts radiating from the sun: noise around the sun's direction (seamless on a circle). */
 float sunRays(vec3 d) {
-  vec3 sx = normalize(cross(uSunDir, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0));
-  vec3 sy = cross(sx, uSunDir);
+  vec3 sv = sunView();
+  vec3 sx = normalize(cross(sv, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0));
+  vec3 sy = cross(sx, sv);
   vec2 q = vec2(dot(d, sx), dot(d, sy));
   vec2 c = q / max(length(q), 1e-4);
   float r = sn(c * 3.5 + vec2(uSkyTime * 0.012, 3.0)) * 0.7 + sn(c * 9.0 - vec2(1.0, uSkyTime * 0.02)) * 0.3;
@@ -207,7 +249,8 @@ vec3 skyColor(vec3 d, bool withDiscs) {
   vec3 col = skyGradient(d);
   float h = d.y;
   float hp = max(h, 0.0);
-  float fwd = max(dot(d, uSunDir), 0.0);
+  vec3 sv = sunView();
+  float fwd = max(dot(d, sv), 0.0);
   float md = dot(d, uMoonDir);
   float moonAng = sqrt(max(2.0 * (1.0 - md), 0.0));
   float sunLight = smoothstep(-0.2, 0.0, uSunDir.y); // clouds still catch light a while after sunset
@@ -265,6 +308,20 @@ vec3 skyColor(vec3 d, bool withDiscs) {
     col = mix(col, moon, edge * uMoonShow);
   }
 
+  // --- Sun disc: a low red sun, flattened a little by refraction, limb-darkened, with a bloom halo ----------
+  if (withDiscs && uSunDiscShow > 0.001) {
+    vec3 sx = normalize(cross(vec3(0.0, 1.0, 0.0), uSunDiscDir));
+    vec3 sy = cross(uSunDiscDir, sx);
+    vec2 q = vec2(dot(d, sx), dot(d, sy) / 0.86) / 0.016;
+    float r = length(q);
+    float discK = smoothstep(1.0, 0.94, r) * step(0.0, dot(d, uSunDiscDir));
+    float limb = 0.55 + 0.45 * sqrt(max(1.0 - r * r, 0.0));
+    vec3 discC = mix(vec3(1.0, 0.16, 0.05), vec3(1.0, 0.36, 0.12), smoothstep(-0.6, 0.8, q.y)) * 2.4 * limb;
+    float halo = exp(-r * 0.9) * 0.55 + exp(-r * 0.22) * 0.18;
+    col = mix(col, discC, discK * uSunDiscShow);
+    col += vec3(1.0, 0.28, 0.1) * halo * 0.8 * (1.0 - discK) * uSunDiscShow;
+  }
+
   // --- Clouds: high cirrus + low domain-warped cumulus with self-shadowing ---------------------
   float lowDens = 0.0;
   if (h > -0.01) {
@@ -272,6 +329,7 @@ vec3 skyColor(vec3 d, bool withDiscs) {
     vec2 base = d.xz / (hp + 0.045);
     vec2 wind = vec2(1.0, 0.32) * uSkyTime * (0.008 + uRain * 0.008);
     vec3 skyAmb = mix(uZenith, uHorizon, 0.5);
+    vec3 gl = duskGlow(); // crimson at dusk, so lit cloud keeps the sky's saturation
     vec3 moonC = vec3(0.6, 0.64, 0.9) * uMoonLit;
 
     // High cirrus: streaky, catches the sunset longest.
@@ -279,7 +337,7 @@ vec3 skyColor(vec3 d, bool withDiscs) {
     pc = vec2(pc.x * 0.5 + pc.y * 0.25, pc.y * 2.6 - pc.x * 0.35);
     float ci = sf5(pc + 11.0);
     float cDens = smoothstep(0.52, 0.86, ci) * (0.25 + 1.6 * uCloud * (1.0 - uCloud)) * sh0;
-    vec3 ciCol = skyAmb * 0.9 + uGlow * smoothstep(-0.26, 0.0, uSunDir.y) * (0.55 + 1.3 * pow(fwd, 3.0));
+    vec3 ciCol = skyAmb * 0.9 + gl * smoothstep(-0.26, 0.0, uSunDir.y) * (0.55 + 1.3 * pow(fwd, 3.0));
     ciCol = mix(ciCol, uZenith * 1.3 + moonC * (0.015 + 0.2 * pow(max(md, 0.0), 400.0)), uNight * 0.85);
     col = mix(col, ciCol, cDens * 0.6);
 
@@ -301,13 +359,17 @@ vec3 skyColor(vec3 d, bool withDiscs) {
 
     float lowSun = smoothstep(0.35, 0.05, uSunDir.y);
     float overcast = smoothstep(0.6, 1.0, uCloud);
-    vec3 sunLit = uGlow * sunLight * (0.45 + 1.2 * pow(fwd, 4.0)) * (1.0 - 0.7 * overcast);
+    vec3 sunLit = gl * sunLight * (0.45 + 1.2 * pow(fwd, 4.0)) * (1.0 - 0.7 * overcast);
     vec3 cCol = skyAmb * (0.6 + 0.25 * (1.0 - dens)) * body * (1.0 - 0.3 * lowSun)
               + sunLit * lightAmt * body * (1.0 - dens * 0.6 * lowSun) * 0.8;
-    cCol += uGlow * sunLight * (pow(fwd, 10.0) * 2.2 + pow(fwd, 3.0) * 0.4 * lowSun) * thin; // silver lining
+    cCol += gl * sunLight * (pow(fwd, 10.0) * 2.2 + pow(fwd, 3.0) * 0.4 * lowSun) * thin; // silver lining
     // Purple-pink underside at dusk.
     float dusk = smoothstep(-0.18, -0.02, uSunDir.y) * (1.0 - smoothstep(0.03, 0.2, uSunDir.y));
     cCol = mix(cCol, cCol * 0.75 + vec3(0.42, 0.16, 0.36) * skyAmb * 1.6, dusk * (1.0 - lightAmt) * 0.6);
+    // Lit undersides: the low sun catches the cloud bases in a crimson-gold band just above the roofs, brightest
+    // toward the sun and on thin edges, fading into the violet higher up.
+    float under = duskK() * exp(-hp * 7.0) * (1.0 - overcast * 0.6);
+    cCol += vec3(1.0, 0.28, 0.1) * gl * under * (0.35 + 1.1 * pow(fwd, 2.0)) * (0.6 + 0.8 * thin) * (1.0 - 0.4 * lightAmt);
     // Night: dark, moon-edged, warm city glow underneath.
     vec3 nightC = uZenith * 0.9 + uHorizon * 0.25 + moonC * (0.008 + 0.03 * lightAmt)
                 + moonC * pow(max(md, 0.0), 500.0) * (0.12 + thin * 0.9);
@@ -316,7 +378,8 @@ vec3 skyColor(vec3 d, bool withDiscs) {
     cCol *= 1.0 - uRain * 0.3;
     cCol = mix(cCol, hazeColor(d), uFog * 0.5);
     lowDens = dens * sh0 * mix(0.88, 1.0, uCloud);
-    col = mix(col, cCol, lowDens);
+    // Dusk thins the low layer to broken bands, so the gradient and the lit undersides both read.
+    col = mix(col, cCol, lowDens * (1.0 - 0.5 * duskK()));
   }
 
   // --- Sunbeams through cloud gaps and haze --------------------------------------------------
@@ -324,9 +387,9 @@ vec3 skyColor(vec3 d, bool withDiscs) {
   if (rk > 0.001) {
     float rays = sunRays(d);
     float near = pow(fwd, 3.0) * 0.6 + pow(fwd, 12.0) * 0.8 + fwd * fwd * 0.15;
-    float vis = rk * smoothstep(-0.05, 0.06, h) * (1.0 - lowDens * 0.5);
+    float vis = rk * smoothstep(-0.05, 0.06, h) * (1.0 - lowDens * 0.5) * (1.0 - 0.55 * duskK());
     col *= 1.0 - (1.0 - rays) * min(near, 1.0) * vis * 0.4;
-    col += mix(uGlow, uSunColor, 0.4) * rays * near * vis * 0.45;
+    col += mix(duskGlow(), uSunColor, 0.4) * rays * near * vis * 0.45;
   }
 
   // --- Moon halo, glow and corona (over the clouds: they scatter it) --------------------------

@@ -247,6 +247,28 @@ export function bridgeParts(b: BridgeSpec, brick: Color, stone: Color): BufferGe
   return parts;
 }
 
+/**
+ * Amsterdam outlines its bridges in small warm bulbs: a row round each arch ring on the canal face and along the
+ * parapet coping, ~0.5 m apart. Returns the bulb centres (world space) for the glow points.
+ */
+export function bridgeBulbs(b: BridgeSpec): Vector3[] {
+  const out: Vector3[] = [];
+  const spring = WATER_Y + 0.15;
+  const zf = b.zFront + 0.13;
+  for (const a of [{ cx: 0, hw: 2.7, rise: 2.05, t: 0.42 }, { cx: -3.85, hw: 0.55, rise: 0.95, t: 0.22 }, { cx: 3.85, hw: 0.55, rise: 0.95, t: 0.22 }]) {
+    const rx = a.hw + a.t * 0.5;
+    const ry = a.rise + a.t * 0.5;
+    const n = Math.max(5, Math.round((Math.PI * (rx + ry)) / 2 / 0.5));
+    for (let i = 0; i <= n; i++) {
+      const ang = (i / n) * Math.PI;
+      out.push(new Vector3(b.cx + a.cx + Math.cos(ang) * rx, spring + Math.sin(ang) * ry, zf));
+    }
+  }
+  const L = b.halfLen + 0.3;
+  for (let lx = -L; lx <= L + 1e-3; lx += 0.5) out.push(new Vector3(b.cx + lx, bridgeDeckY(b, lx) + 1.0, b.zFront + 0.08));
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Street furniture
 

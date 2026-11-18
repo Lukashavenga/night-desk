@@ -541,24 +541,27 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const printW = 0.2;
   const printH = 0.3;
   const fb = 0.05;
-  // Hung on a pair of straight cords from the picture rail; the small black lich frame hangs between them above it.
-  const print = framedArt(paintingUrl, printW, printH, { style: 'gilt', moulding: fb, hangFrom: 2.56 - 1.9, cords: 'pair', relief: 1.0 });
+  // Right flank of the gallery over the CRT wall: hung from the picture rail, its top on the same line (2.25 m) as
+  // the big centre print and the lich beside it (souvenirs.ts), close in to the centre piece.
+  const PX = 0.56;
+  const PY = 2.25 - printH / 2 - fb;
+  const print = framedArt(paintingUrl, printW, printH, { style: 'gilt', moulding: fb, hangFrom: 2.56 - PY, relief: 1.0 });
   print.name = 'painting_knight';
-  print.position.set(0.66, 1.9, wallZ + 0.03);
+  print.position.set(PX, PY, wallZ + 0.03);
   g.add(print);
   const brassP = new MeshPhysicalMaterial({ color: '#c8964a', roughness: 0.42, metalness: 1 });
   const picLight = new Mesh(new CylinderGeometry(0.011, 0.011, 0.15, 20), brassP);
   picLight.rotation.z = Math.PI / 2;
-  picLight.position.set(0.66, 1.9 + printH / 2 + fb + 0.035, wallZ + 0.09);
+  picLight.position.set(PX, PY + printH / 2 + fb + 0.035, wallZ + 0.09);
   const picArm = new Mesh(new CylinderGeometry(0.004, 0.004, 0.08, 10), brassP);
   picArm.rotation.x = Math.PI / 2 - 0.4;
-  picArm.position.set(0.66, 1.9 + printH / 2 + fb + 0.02, wallZ + 0.05);
+  picArm.position.set(PX, PY + printH / 2 + fb + 0.02, wallZ + 0.05);
   const picGlow = new Mesh(new BoxGeometry(0.12, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffcf7e').multiplyScalar(1.5), toneMapped: false }));
-  picGlow.position.set(0.66, picLight.position.y - 0.012, wallZ + 0.09);
+  picGlow.position.set(PX, picLight.position.y - 0.012, wallZ + 0.09);
   g.add(picLight, picArm, picGlow);
   const picSpot = new SpotLight('#ffc46a', 1.4, 0.9, 0.95, 1, 1.4);
   picSpot.position.copy(picGlow.position);
-  picSpot.target.position.set(0.66, 1.86, wallZ);
+  picSpot.target.position.set(PX, PY - 0.04, wallZ);
   g.add(picSpot, picSpot.target);
 
   // Curtains live in their own module.
