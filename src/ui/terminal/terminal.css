@@ -743,6 +743,10 @@
 .tm-toast em { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 16px var(--vt); font-style: normal; color: var(--txt); }
 .tm-toast.out { animation: tm-toastout 0.35s ease-in forwards; }
 
+/* ---------- Phone-only controls + the standalone board page ---------- */
+.tm-raillbl, .tm-railbtn.world, .tm-mbtn.cmdbtn, .tm-mbtn.sysbtn, .tm-fold { display: none; }
+.tm-app .tm-mbtn.power, .tm-app [data-act='exit'] { display: none !important; }
+
 /* ---------- Keyframes ---------- */
 @keyframes tm-breathe { 50% { opacity: 0.88; } }
 @keyframes tm-on {
@@ -784,6 +788,9 @@
 @keyframes tm-modalout { to { clip-path: inset(48% 0 48% 0 round 4px); opacity: 0; } }
 @keyframes tm-shake { 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
 @keyframes tm-toastin { 0% { transform: translateX(120%); } 70% { transform: translateX(-6px); } 100% { transform: none; } }
+@keyframes tm-sheetin { from { transform: translateY(100%); } }
+@keyframes tm-sheetout { to { transform: translateY(100%); } }
+@keyframes tm-cmdin { from { transform: translateY(12px); opacity: 0; } }
 @keyframes tm-toastout { to { transform: translateX(120%); opacity: 0; } }
 
 /* ---------- Responsive ---------- */
@@ -805,66 +812,108 @@
   .tm-desktop, .tm-desktop.side-off { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'realm' 'main'; }
   .tm-side, .tm-task:not([data-task='main']) { display: none !important; }
 }
-/* Phones: one scrolling column, the rail becomes a bottom bar. */
+/* Phones: a task board. Bottom tab bar (five views + WORLD), one column of quest cards with big
+   tap targets, sticky filter chips, full-screen sheets, side windows folded into the WORLD tab,
+   the command line behind the >_ button, safe-area insets. Only this block knows about phones. */
 @media (max-width: 760px) {
-  .tm { padding: 0; }
-  .tm-screen { width: 100%; height: 100%; border-radius: 0; padding-left: 0; padding-bottom: 58px; box-shadow: inset 0 0 120px rgb(0 0 0 / 0.9); }
-  .tm-rail { top: auto; right: 0; width: auto; height: 58px; flex-direction: row; justify-content: space-around; padding: 0 6px; border-right: 0; border-top: 2px solid var(--line2); background: linear-gradient(to top, rgb(95 240 176 / 0.06), var(--bg)); }
-  .tm-railmark, .tm-orn, .tm-board, .tm-mwx .dim { display: none; }
-  .tm-railbtn { width: 46px; height: 46px; }
+  .tm { --bar: 62px; padding: 0; font-size: 14.5px; }
+  .tm-screen {
+    width: 100%; height: 100%; border-radius: 0;
+    padding: 0 env(safe-area-inset-right) calc(var(--bar) + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+    grid-template-rows: auto minmax(0, 1fr);
+    box-shadow: inset 0 0 120px rgb(0 0 0 / 0.9);
+  }
+  .tm-orn, .tm-railmark, .tm-board, .tm-mwx, .tm-mmana, .tm-mbtn.sound, .tm-railbtn.sys { display: none !important; }
+
+  /* Bottom tab bar */
+  .tm-rail {
+    top: auto; right: 0; width: auto; height: calc(var(--bar) + env(safe-area-inset-bottom));
+    flex-direction: row; align-items: stretch; justify-content: space-around; gap: 2px;
+    padding: 5px calc(4px + env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) calc(4px + env(safe-area-inset-left));
+    border-right: 0; border-top: 2px solid var(--line2);
+    background: linear-gradient(to top, rgb(95 240 176 / 0.06), var(--bg));
+  }
+  .tm-railbtn, .tm-railbtn.world { flex: 1 1 0; width: auto; height: auto; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 10px; }
   .tm-railbtn .px { width: 24px; height: auto; }
-  .tm-menubar { gap: 6px 14px; padding: 8px 12px; }
+  .tm-raillbl { display: block; max-width: 100%; overflow: hidden; font: 9px/1 var(--pix); letter-spacing: 0.04em; white-space: nowrap; }
+  .tm-railbtn:hover { background: transparent; border-color: transparent; }
+  .tm-railbtn.on:hover { background: rgb(255 61 110 / 0.12); border-color: var(--pink); }
+
+  /* Menubar: logo, home clock, >_ and ⚙ (and ⏻ on the desk) */
+  .tm-menubar { flex-wrap: nowrap; gap: 8px; padding: calc(6px + env(safe-area-inset-top)) 12px 6px; }
   .tm-logo b { font-size: 15px; }
-  .tm-jp { font-size: 12px; }
-  .tm-mbtn.sound { margin-left: auto !important; }
-  .tm-clocks { order: 5; width: 100%; margin-left: 0; justify-content: space-between; gap: 8px; font-size: 15px; }
-  .tm-clocks .home { font-size: 17px; }
-  .tm-clocks i { font-size: 10px; }
-  .tm-desktop, .tm-desktop.side-off { display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; padding: 10px; gap: 14px; overscroll-behavior: contain; }
+  .tm-jp { font-size: 11px; }
+  .tm-clocks { margin-left: auto; font-size: 17px; }
+  .tm-clocks span:not(.home), .tm-clocks i { display: none; }
+  .tm-mbtn, .tm-mbtn.cmdbtn, .tm-mbtn.sysbtn { flex: none; width: 42px; height: 40px; display: grid; place-items: center; border-radius: 8px; }
+  .tm-mbtn.cmdbtn { font: 21px/1 var(--vt); }
+  .tm-mbtn.cmdbtn.on { background: var(--g); color: var(--bg); text-shadow: none; }
+
+  /* One scrolling column; the panes swap the quest window for the world */
+  .tm-desktop, .tm-desktop.side-off { display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; padding: 10px 10px 18px; gap: 14px; overscroll-behavior: contain; }
   .tm-desktop::before { position: fixed; }
   .tm-desktop > * { flex-shrink: 0; }
+  .tm-desktop.swap { animation: tm-swap 0.28s var(--ease); }
+  .tm-desktop:not([data-pane='world']) > .tm-realm, .tm-desktop:not([data-pane='world']) > .tm-side { display: none; }
+  .tm-desktop[data-pane='world'] > .tm-main, .tm-desktop[data-pane='world'] > .tm-dicons { display: none !important; }
+  .tm-desktop[data-pane='world'] > .tm-side { display: flex !important; }
+  .tm-desktop[data-pane='world'] .tm-sidewin.is-min, .tm-desktop[data-pane='world'] .tm-sidewin.is-closed { display: flex !important; }
   .tm-main { flex: 0 0 auto; }
-  .tm-desktop[data-max] > .tm-win.max { flex: 1 0 auto; }
-  .tm-content { overflow: visible; padding: 12px 10px 18px; }
-  .tm-side { display: flex; align-items: stretch; overflow: visible; margin: 0; padding: 0; }
-  .tm-tabs { display: none; }
+  .tm-desktop .tm-wctrls { display: none; }
   .tm-wtitle { font-size: 13px; letter-spacing: 0.08em; }
-  .tm-toolbar { padding: 10px; }
-  .tm-filters { flex-wrap: nowrap; overflow-x: auto; margin: -4px -10px; padding: 4px 10px; width: calc(100% + 20px); scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 88%, transparent); mask-image: linear-gradient(to right, #000 88%, transparent); }
+  .tm-tabs { display: none; }
+
+  /* Sticky toolbar: chips scroll sideways, search + new below */
+  .tm-main .tm-toolbar { position: sticky; top: -10px; z-index: 3; padding: 10px; gap: 8px; background: var(--panel); box-shadow: 0 6px 12px rgb(0 0 0 / 0.5); }
+  .tm-filters { flex-wrap: nowrap; overflow-x: auto; margin: -4px -10px; padding: 4px 10px; width: calc(100% + 20px); scrollbar-width: none; overscroll-behavior-x: contain; -webkit-mask-image: linear-gradient(to right, #000 88%, transparent); mask-image: linear-gradient(to right, #000 88%, transparent); }
+  .tm-filters::-webkit-scrollbar { display: none; }
+  .tm-filters:empty { display: none; }
+  .tm-att-chip, .tm-chip { min-height: 40px; padding: 6px 14px; font-size: 11px; }
+  .tm-att-chip b { font-size: 19px; }
   .tm-tright { width: 100%; }
-  .tm-searchwrap { flex: 1; }
-  .tm-search { width: 100%; }
-  .tm-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
-  .tm-tile { padding: 9px 9px; }
-  .tm-tile h3 { font-size: 15px; letter-spacing: 0.06em; }
-  .tm-ticon { height: 56px; }
+  .tm-tright .tm-btn.primary { flex: 1 0 auto; justify-content: center; }
+  .tm-searchwrap { flex: 1 1 60%; min-height: 44px; }
+  .tm-search { width: 100%; font-size: 16px; }
+  .tm-sclear { width: 30px; height: 30px; }
+  .tm-sub { font-size: 13px; }
+
+  /* Touch-sized controls; 16px fields so iOS doesn't zoom in */
+  .tm-btn { min-height: 44px; padding: 10px 16px; }
+  .tm-btn.sm { min-height: 40px; padding: 8px 12px; font-size: 13px; }
+  .tm-ico { min-width: 44px; min-height: 44px; font-size: 19px; }
+  .tm-content { overflow: visible; padding: 12px 10px 18px; }
+
+  /* Quest cards: one column, icon left */
+  .tm-group { margin-bottom: 18px; }
+  .tm-glabel { font-size: 14px; margin-bottom: 10px; }
+  .tm-tiles { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .tm-tilewrap { gap: 4px; }
+  .tm-tile {
+    display: grid; grid-template-columns: 52px minmax(0, 1fr);
+    grid-template-areas: 'heat heat' 'icon meta' 'icon title' 'icon why' 'foot foot';
+    column-gap: 12px; row-gap: 4px; padding: 10px 12px 6px;
+  }
+  .tm-tile:hover, .tm-tile:focus-visible { transform: none; }
+  .tm-tile:hover .tm-ticon { transform: none; }
+  .tm-heat { grid-area: heat; }
+  .tm-tmeta { grid-area: meta; font-size: 13px; }
+  .tm-tile .tm-ticon { grid-area: icon; height: auto; align-self: center; }
   .tm-ticon .px { width: 48px; height: auto; }
-  .tm-tmeta { font-size: 12px; }
-  .tm-att { font-size: 11px; letter-spacing: 0.02em; }
-  .tm-gh { font-size: 12px; }
-  .tm-gh .pr { display: none; }
-  .tm-tfoot { gap: 2px; }
-  .tm-jump { padding: 3px 7px; font-size: 11px; }
-  .tm-realm { display: block; min-height: 0; }
-  .tm-realmart { aspect-ratio: 3 / 1; border-right: 0; border-bottom: 1.5px solid var(--line2); }
-  .tm-realmeyes, .tm-speaker, .tm-narrate::after { display: none; }
-  .tm-narrate { margin: 12px; padding: 10px 14px; }
-  .tm-ntext { min-height: 0; font-size: 11.5px; line-height: 1.6; }
-  .tm-dicons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .tm-taskbar { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'cmd tasks' 'log log'; gap: 2px 10px; padding: 6px 12px 8px; }
-  .tm-tstats { display: none; }
-  .tm-task { padding: 4px 6px 5px; }
-  .tm-task span { display: none; }
-  .tm-prompt, .tm-cmd input, .tm-caret, .tm-ghost { font-size: 19px; }
-  .tm-ghost .k { display: none; }
-  .tm-log { font-size: 15px; }
-  .tm-log p:not(:last-child) { display: none; }
-  .tm-modalwrap { padding: 0; }
-  .tm-modal { width: 100%; height: 100%; border-radius: 0; }
-  .tm-frow, .tm-upair { grid-template-columns: 1fr; }
-  .tm-slot { flex-wrap: wrap; row-gap: 6px; }
-  .tm-slot .t { flex-basis: calc(100% - 40px); }
+  .tm-tile h3 { grid-area: title; text-align: left; font-size: 17px; letter-spacing: 0.06em; }
+  .tm-why { grid-area: why; min-height: 0; text-align: left; font-size: 14px; line-height: 1.35; }
+  .tm-tfoot { grid-area: foot; margin-top: 4px; padding-top: 2px; }
+  .tm-att { font-size: 12px; letter-spacing: 0.02em; }
+  .tm-gh { font-size: 13px; }
+  .tm-jump { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px; font-size: 13px; }
+  .tm-caption { padding-left: 6px; text-align: left; font-size: 16px; }
+
+  /* Scrolls, pack, vault, mana */
+  .tm-notes { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .tm-note { min-height: 52px; padding: 14px; font-size: 15px; }
+  .tm-slot { flex-wrap: wrap; row-gap: 6px; padding: 10px 12px; }
+  .tm-slot .t { flex-basis: calc(100% - 40px); font-size: 15px; }
   .tm-slot .d { margin-left: 34px; flex: 1; }
+  .tm-inline input { min-height: 44px; font-size: 16px; }
   .tm-table, .tm-table tbody, .tm-table tr, .tm-table td { display: block; }
   .tm-table thead { display: none; }
   .tm-table tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
@@ -872,12 +921,99 @@
   .tm-table td { padding: 3px 12px; border: 0; }
   .tm-table td[data-l]::before { content: attr(data-l); display: block; font: 600 10px var(--mono); letter-spacing: 0.1em; color: var(--g); }
   .tm-table td.act { text-align: left; padding-top: 6px; }
+  .tm-upair { grid-template-columns: 1fr; }
+  .tm-urow { grid-template-columns: minmax(0, 100px) 1fr 44px; }
+
+  /* World pane: the banner, then OMEN / SKY / LEDGER / CHRONICLE as folding sections */
+  .tm-realm { display: block; min-height: 0; }
+  .tm-realmart { aspect-ratio: 3 / 1; border-right: 0; border-bottom: 1.5px solid var(--line2); }
+  .tm-realmeyes, .tm-speaker, .tm-narrate::after { display: none; }
+  .tm-narrate { margin: 12px; padding: 10px 14px; }
+  .tm-ntext { min-height: 0; font-size: 12px; line-height: 1.6; }
+  .tm-side { display: flex; flex-direction: column; align-items: stretch; gap: 12px; overflow: visible; margin: 0; padding: 0; }
+  .tm-sidewin .tm-wbar { position: relative; height: 46px; padding: 0 14px 0 12px; }
+  .tm-sidewin .tm-wbar::after { content: '▾'; flex: none; color: var(--c); font-size: 16px; transition: transform 0.2s var(--ease); }
+  .tm-sidewin.folded .tm-wbar::after { transform: rotate(-90deg); }
+  .tm-sidewin.folded .tm-wbar { border-bottom-color: transparent; }
+  .tm-sidewin.folded > .tm-wbody { display: none; }
+  .tm-fold { display: block; position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }
+  .tm-fold:focus-visible { outline-offset: -3px; }
+  .tm-sidebody { font-size: 14px; }
+  .tm-feed { min-height: 44px; font-size: 14px; }
+  .tm-ev { font-size: 15px; padding: 4px 0; }
+  .tm-wxrow { font-size: 14px; }
+  .tm-wxbig em { font-size: 13px; }
+  .tm-dicons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  /* Command line: folded behind >_, opens above the tab bar */
+  .tm-taskbar {
+    display: none; position: absolute; z-index: 30; left: 0; right: 0; bottom: calc(var(--bar) + env(safe-area-inset-bottom));
+    grid-template-columns: minmax(0, 1fr); grid-template-areas: 'log' 'cmd'; gap: 6px;
+    padding: 10px calc(12px + env(safe-area-inset-right)) 12px calc(12px + env(safe-area-inset-left));
+    background: var(--bg); box-shadow: 0 -10px 24px rgb(0 0 0 / 0.7);
+  }
+  .tm-screen.cmd-open .tm-taskbar { display: grid; animation: tm-cmdin 0.2s var(--ease); }
+  .tm-wtasks, .tm-tstats { display: none; }
+  .tm-cmd label { min-height: 44px; padding: 0 10px; border: 1.5px solid var(--line2); border-radius: 8px; background: rgb(0 0 0 / 0.45); }
+  .tm-prompt, .tm-cmd input, .tm-caret, .tm-ghost { font-size: 20px; }
+  .tm-ghost .k { display: none; }
+  .tm-log { font-size: 16px; }
+
+  /* Sheets: inspect / configure / new quest / scroll / system fill the screen */
+  .tm-modalwrap { padding: 0; }
+  .tm-modal { width: 100%; height: 100%; max-height: none; border-width: 0; border-radius: 0; box-shadow: none; }
+  .tm-modalwrap.pop .tm-modal { animation: tm-sheetin 0.32s var(--ease); }
+  .tm-modalwrap.closing .tm-modal { animation: tm-sheetout 0.17s ease-in forwards; }
+  .tm-modal .tm-wbar { height: calc(52px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) calc(6px + env(safe-area-inset-right)) 0 calc(14px + env(safe-area-inset-left)); }
+  .tm-modal .tm-wtitle { font-size: 13px; }
+  .tm-modal .tm-wbtn { width: 44px; height: 44px; font-size: 22px; border-radius: 8px; }
+  .tm-mbody { padding: 16px calc(16px + env(safe-area-inset-right)) 20px calc(16px + env(safe-area-inset-left)); overscroll-behavior: contain; }
+  .tm-mfoot { padding: 10px calc(14px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); }
+  .tm-mfoot .tm-hint { display: none; }
+  .tm-ititle { font-size: 19px; }
+  .tm-fval { font-size: 15px; }
+  .tm-ghbox li { font-size: 14px; }
+  .tm-links a { min-height: 40px; display: inline-flex; align-items: center; padding: 6px 12px; }
+  .tm-frow { grid-template-columns: 1fr; }
+  .tm-form label { font-size: 12px; }
+  .tm-form input, .tm-form select, .tm-form textarea { min-height: 44px; font-size: 16px; }
+  .tm-form label.check { min-height: 44px; font-size: 15px; }
+  .tm-form label.check input { min-height: 0; width: 22px; height: 22px; }
+  .tm-sw { width: 38px; height: 38px; }
   .tm-help { grid-template-columns: 1fr; gap: 0; }
   .tm-help dd { margin-bottom: 6px; }
-  .tm-toasts { left: 10px; right: 10px; bottom: 136px; align-items: stretch; }
+
+  .tm-toasts { left: 10px; right: 10px; bottom: calc(var(--bar) + env(safe-area-inset-bottom) + 12px); align-items: stretch; }
   .tm-toast { max-width: none; min-width: 0; }
   .tm-welcome h1 { font-size: 38px; }
   .tm-post { font-size: 15px; }
+
+  /* Keep it a CRT, not a web app: depth, phosphor glow and tactile presses on touch. */
+  .tm-railbtn .px { width: 32px; } /* 16-cell icons at an exact 2× stay crisp */
+  .tm-railbtn { transition: background 0.15s, border-color 0.15s, transform 0.08s, box-shadow 0.15s; }
+  .tm-railbtn:active { transform: scale(0.9); background: rgb(95 240 176 / 0.12); box-shadow: inset 0 0 12px rgb(95 240 176 / 0.25); }
+  .tm-railbtn.on .tm-raillbl { text-shadow: 0 0 6px rgb(255 61 110 / 0.8); }
+  .tm-rail { box-shadow: 0 -8px 22px rgb(0 0 0 / 0.65), inset 0 1px 0 rgb(95 240 176 / 0.12); }
+  .tm-menubar { box-shadow: 0 8px 22px rgb(0 0 0 / 0.55); }
+  .tm-tile { box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6), 0 8px 18px rgb(0 0 0 / 0.55), 0 0 16px color-mix(in srgb, var(--c) 14%, transparent), inset 0 0 22px rgb(0 0 0 / 0.55), inset 0 1px 0 color-mix(in srgb, var(--c) 35%, transparent); }
+  .tm-tile.pressed, .tm-tile:active { transform: translateY(2px) scale(0.985); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.6), 0 0 26px color-mix(in srgb, var(--c) 45%, transparent), inset 0 0 26px rgb(0 0 0 / 0.6); }
+  .tm-tile.pressed::after, .tm-tile:active::after { animation: tm-sweep 0.5s ease-out; }
+  .tm-note, .tm-slot, .tm-ucard, .tm-table { box-shadow: 0 6px 16px rgb(0 0 0 / 0.5), inset 0 0 18px rgb(0 0 0 / 0.45); }
+  .tm-note:active, .tm-feed:active, .tm-slot:active { transform: scale(0.98); box-shadow: 0 0 18px rgb(95 240 176 / 0.22), inset 0 0 18px rgb(0 0 0 / 0.5); }
+  .tm-chip:active, .tm-att-chip:active { transform: scale(0.92); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 45%, transparent); }
+  .tm-mbtn:active { transform: scale(0.9); box-shadow: 0 0 12px rgb(95 240 176 / 0.4); }
+  .tm-mbtn.cmdbtn.on { box-shadow: 0 3px 0 var(--g2), 0 0 16px rgb(95 240 176 / 0.45); }
+  .tm-main .tm-toolbar { background: linear-gradient(to bottom, color-mix(in srgb, var(--g) 5%, var(--panel)), var(--panel)); }
+  .tm-sidewin, .tm-main, .tm-realm { box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--line), 0 10px 24px rgb(0 0 0 / 0.55), 0 0 22px rgb(95 240 176 / 0.1); }
+  .tm-fold:active { background: color-mix(in srgb, var(--c) 12%, transparent); }
+  /* Sheets: a lit phosphor edge and a vignette instead of a floating window. */
+  .tm-modal {
+    border-top: 2px solid var(--c);
+    background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--c) 9%, transparent), transparent 60%), var(--panel);
+    box-shadow: inset 0 0 80px rgb(0 0 0 / 0.85), inset 0 2px 18px color-mix(in srgb, var(--c) 28%, transparent);
+  }
+  .tm-mfoot { background: linear-gradient(to top, rgb(0 0 0 / 0.45), transparent); box-shadow: 0 -10px 20px rgb(0 0 0 / 0.45); }
+  .tm-taskbar { box-shadow: 0 -12px 26px rgb(0 0 0 / 0.75), inset 0 2px 0 var(--line2), inset 0 10px 24px rgb(95 240 176 / 0.06); }
 }
 @media (prefers-reduced-motion: reduce) {
   .tm *, .tm *::before, .tm *::after { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; transition-duration: 0.001s !important; }

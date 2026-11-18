@@ -33,12 +33,12 @@ const ATT: Record<AttentionKey, { label: string; glyph: string; cls: string; cap
   fine: { label: 'STEADY', glyph: '✓', cls: 'fine', caption: '' },
 };
 
-const VIEWS: { id: View; label: string; file: string; dir: string; key: string; icon: IconName }[] = [
-  { id: 'quests', label: 'QUESTS', file: 'QUESTS.EXE // PROJECTS', dir: 'QUESTS', key: '1', icon: 'folder' },
-  { id: 'scrolls', label: 'SCROLLS', file: 'SCROLLS.TXT // NOTES', dir: 'SCROLLS', key: '2', icon: 'book' },
-  { id: 'inbox', label: 'INVENTORY', file: 'INVENTORY.DAT // INBOX', dir: 'PACK', key: '3', icon: 'sword' },
-  { id: 'vault', label: 'VAULT', file: 'VAULT.SYS // ARCHIVE', dir: 'VAULT', key: '4', icon: 'crystal' },
-  { id: 'usage', label: 'MANA', file: 'MANA.MON // USAGE', dir: 'MANA', key: '5', icon: 'flask' },
+const VIEWS: { id: View; label: string; short: string; file: string; dir: string; key: string; icon: IconName }[] = [
+  { id: 'quests', label: 'QUESTS', short: 'QUESTS', file: 'QUESTS.EXE // PROJECTS', dir: 'QUESTS', key: '1', icon: 'folder' },
+  { id: 'scrolls', label: 'SCROLLS', short: 'SCROLLS', file: 'SCROLLS.TXT // NOTES', dir: 'SCROLLS', key: '2', icon: 'book' },
+  { id: 'inbox', label: 'INVENTORY', short: 'PACK', file: 'INVENTORY.DAT // INBOX', dir: 'PACK', key: '3', icon: 'sword' },
+  { id: 'vault', label: 'VAULT', short: 'VAULT', file: 'VAULT.SYS // ARCHIVE', dir: 'VAULT', key: '4', icon: 'crystal' },
+  { id: 'usage', label: 'MANA', short: 'MANA', file: 'MANA.MON // USAGE', dir: 'MANA', key: '5', icon: 'flask' },
 ];
 
 const SIDE: { id: SideWin; file: string; short: string; icon: IconName }[] = [
@@ -136,6 +136,11 @@ const meter = (pct: number, cls = '', label = '') => `<span class="tm-meter ${cl
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const FOCUS_KEYS = ['task', 'wctl', 'view', 'att', 'area', 'topic', 'edit', 'note', 'open', 'promote', 'rm', 'unarch', 'launch', 'color', 'act', 'id'];
 const WIN_KEY = 'nd-board-wins';
+const FOLD_KEY = 'nd-board-folds';
+/** Phone layout (matches the max-width: 760px block in terminal.css). */
+const isPhone = () => matchMedia('(max-width: 760px)').matches;
+/** Phones show either the quest window or the "world" (banner + OMEN / SKY / LEDGER / CHRONICLE). */
+type Pane = 'main' | 'world';
 
 /**
  * NIGHT//DESK: the Project Board as a retro CRT desktop OS. A small window manager (focus,
@@ -171,6 +176,10 @@ export class Terminal {
   private wins: Record<WinId, WinState> = { main: 'open', omen: 'open', sky: 'open', ledger: 'open', log: 'open' };
   private active: WinId = 'main';
   private maximized?: WinId;
+  private pane: Pane = 'main';
+  private folds = new Set<SideWin>();
+  private cmdOpen = false;
+  private swipe?: { x: number; y: number; t: number };
   private history: string[] = [];
   private histIdx = -1;
   private histDraft = '';
@@ -182,14 +191,17 @@ export class Terminal {
     if (document.activeElement === this.cmdInput) this.updateCaret();
   };
 
-  constructor(private readonly store: BoardStore, private readonly onExit: () => void) {
+  /** `app`: the standalone board page (board.html): no desk to exit to, so exit controls hide. */
+  constructor(private readonly store: BoardStore, private readonly onExit: () => void, opts: { app?: boolean } = {}) {
     this.state = store.get();
     try {
       const saved = JSON.parse(localStorage.getItem(WIN_KEY) ?? '{}') as Partial<Record<WinId, WinState>>;
       for (const id of WIN_IDS) if (saved[id] === 'min' || saved[id] === 'closed') this.wins[id] = saved[id];
+      const folds = JSON.parse(localStorage.getItem(FOLD_KEY) ?? '[]') as SideWin[];
+      for (const id of folds) if (SIDE.some((x) => x.id === id)) this.folds.add(id);
     } catch { /* ignore */ }
     this.root = document.createElement('div');
-    this.root.className = 'tm';
+    this.root.className = opts.app ? 'tm tm-app' : 'tm';
     this.root.hidden = true;
     this.root.setAttribute('role', 'application');
     this.root.setAttribute('aria-label', 'NIGHT//DESK project board');
@@ -213,6 +225,8 @@ export class Terminal {
       this.dropped = true;
     });
     this.root.addEventListener('dragend', () => void this.onDragEnd());
+    this.root.addEventListener('touchstart', (e) => this.onTouchStart(e), { passive: true });
+    this.root.addEventListener('touchend', (e) => this.onTouchEnd(e), { passive: true });
     const cmd = this.cmdInput;
     for (const ev of ['keyup', 'click', 'focus', 'blur', 'scroll']) cmd.addEventListener(ev, () => this.updateCaret());
   }
@@ -239,6 +253,12 @@ export class Terminal {
       this.view = view;
       if (this.wins.main !== 'open') this.wins.main = 'open';
     }
+    // Phones have no taskbar to restore a minimised quest log from: always start on it.
+    if (isPhone()) {
+      if (this.wins.main !== 'open') this.wins.main = 'open';
+      this.maximized = undefined;
+      this.setPane('main', true);
+    }
     this.openState = true;
     this.root.hidden = false;
     this.root.classList.remove('off');
@@ -262,6 +282,7 @@ export class Terminal {
     window.clearInterval(this.clockTimer);
     window.clearInterval(this.narrateTimer);
     window.clearTimeout(this.cascadeTimer);
+    this.toggleCmd(false);
     window.removeEventListener('keydown', this.onWinKey, true);
     document.removeEventListener('selectionchange', this.onSelection);
     this.closeModal(true, true);
@@ -304,9 +325,11 @@ export class Terminal {
   }
 
   private win(id: WinId, title: string, iconName: IconName, body: string, extra = '', style = ''): string {
-    return `<section class="tm-win ${extra}" data-win="${id}" aria-labelledby="tm-wt-${id}" ${style}>
-      ${this.chrome(id, title, iconName)}
-      <div class="tm-wbody">${body}</div>
+    // Side windows fold on phones: the whole title bar is the toggle (hidden on desktop).
+    const fold = id === 'main' ? '' : `<button type="button" class="tm-fold" data-fold="${id}" aria-controls="tm-wb-${id}" aria-expanded="${!this.folds.has(id)}" aria-label="${esc(title)}: show or hide"></button>`;
+    return `<section class="tm-win ${extra}${id !== 'main' && this.folds.has(id) ? ' folded' : ''}" data-win="${id}" aria-labelledby="tm-wt-${id}" ${style}>
+      ${this.chrome(id, title, iconName).replace('</header>', `${fold}</header>`)}
+      <div class="tm-wbody" id="tm-wb-${id}">${body}</div>
     </section>`;
   }
 
@@ -317,7 +340,8 @@ export class Terminal {
         <div class="tm-boot" aria-hidden="true"></div>
         <nav class="tm-rail" aria-label="Views">
           <span class="tm-railmark" aria-hidden="true">${icon('eye', 30)}</span>
-          ${VIEWS.map((v) => `<button type="button" class="tm-railbtn" data-view="${v.id}" title="${v.label} (${v.key})" aria-label="${v.label}">${icon(v.icon, 30)}</button>`).join('')}
+          ${VIEWS.map((v) => `<button type="button" class="tm-railbtn" data-view="${v.id}" title="${v.label} (${v.key})" aria-label="${v.label}">${icon(v.icon, 30)}<span class="tm-raillbl" aria-hidden="true">${v.short}</span></button>`).join('')}
+          <button type="button" class="tm-railbtn world" data-world="" title="Omen, sky, ledger" aria-label="World: omen, sky, ledger and chronicle">${icon('sky', 30)}<span class="tm-raillbl" aria-hidden="true">WORLD</span></button>
           <button type="button" class="tm-railbtn sys" data-act="system" title="System &amp; help (?)" aria-label="System and help">${icon('gear', 30)}</button>
         </nav>
         <span class="tm-orn bl" aria-hidden="true"></span><span class="tm-orn br" aria-hidden="true"></span>
@@ -327,6 +351,8 @@ export class Terminal {
           <div class="tm-clocks" role="group" aria-label="World clocks"></div>
           <div class="tm-mwx"></div>
           <div class="tm-mmana" title="Claude usage"></div>
+          <button type="button" class="tm-mbtn cmdbtn" data-act="cmd" aria-label="Command line" aria-expanded="false" title="Command line">&gt;_</button>
+          <button type="button" class="tm-mbtn sysbtn" data-act="system" aria-label="System and help" title="System &amp; help">${icon('gear', 18)}</button>
           <button type="button" class="tm-mbtn sound" data-act="sound">♪</button>
           <button type="button" class="tm-mbtn power" data-act="exit" aria-label="Back to the desk" title="Back to the desk (Esc)">⏻</button>
         </header>
@@ -820,7 +846,7 @@ export class Terminal {
     });
     this.$('.tm-content')!.setAttribute('aria-labelledby', `tm-tab-${this.view}`);
     this.root.querySelectorAll<HTMLElement>('.tm-railbtn[data-view]').forEach((b) => {
-      const on = b.dataset.view === this.view && this.wins.main === 'open';
+      const on = b.dataset.view === this.view && this.wins.main === 'open' && this.pane === 'main';
       b.classList.toggle('on', on);
       if (on) b.setAttribute('aria-current', 'page');
       else b.removeAttribute('aria-current');
@@ -1301,7 +1327,7 @@ export class Terminal {
 
   private onDblClick(e: MouseEvent): void {
     const t = e.target as HTMLElement;
-    if (t.closest('button')) return;
+    if (t.closest('button') || isPhone()) return;
     const bar = t.closest('.tm-wbar');
     const w = bar?.closest<HTMLElement>('.tm-win[data-win]');
     if (w) this.windowControl('max', w.dataset.win as WinId);
@@ -1315,7 +1341,7 @@ export class Terminal {
       return;
     }
     if (t.classList.contains('tm-scrim')) return this.closeModal();
-    const btn = t.closest<HTMLElement>('[data-act],[data-view],[data-att],[data-area],[data-topic],[data-edit],[data-note],[data-promote],[data-rm],[data-unarch],[data-color],[data-open],[data-wctl],[data-task],[data-launch]');
+    const btn = t.closest<HTMLElement>('[data-act],[data-view],[data-att],[data-area],[data-topic],[data-edit],[data-note],[data-promote],[data-rm],[data-unarch],[data-color],[data-open],[data-wctl],[data-task],[data-launch],[data-fold],[data-world]');
     if (!btn) {
       const tile = t.closest<HTMLElement>('.tm-tile');
       if (tile) {
@@ -1327,6 +1353,8 @@ export class Terminal {
     }
     const d = btn.dataset;
     if (!d.act || !['save-project', 'save-note', 'archive', 'delete', 'delete-note', 'exit', 'enter', 'sound', 'close-modal', 'system'].includes(d.act)) feedback('tap');
+    if (d.fold) return this.toggleFold(d.fold as SideWin);
+    if (d.world !== undefined) return this.setPane('world');
     if (d.wctl) return this.windowControl(d.wctl, d.target as WinId);
     if (d.task) return this.taskClick(d.task as WinId);
     if (d.launch) return this.go(d.launch as View);
@@ -1396,6 +1424,7 @@ export class Terminal {
         this.say(isMuted() ? '> the speaker falls silent.' : '> the speaker crackles to life.');
         return;
       case 'system': return this.openModal({ kind: 'system' });
+      case 'cmd': return this.toggleCmd(!this.cmdOpen, true);
       case 'reboot': return this.reboot();
       case 'new': return this.openModal({ kind: 'edit' });
       case 'new-note': return this.openModal({ kind: 'note' });
@@ -1457,8 +1486,11 @@ export class Terminal {
   }
 
   private go(v: View): void {
+    const fromWorld = this.pane !== 'main';
+    this.setPane('main', true);
     if (this.wins.main !== 'open') this.setWin('main', 'open');
     else this.setActive('main');
+    if (fromWorld && this.view === v) this.keepFocus(() => this.renderMain());
     if (this.maximized && this.maximized !== 'main') this.setMax(undefined, true);
     if (this.view === v) return;
     this.view = v;
@@ -1712,6 +1744,7 @@ export class Terminal {
         this.cmdInput.value = '';
         return this.updateCaret();
       }
+      if (this.cmdOpen) return this.toggleCmd(false, true);
       if (t.classList.contains('tm-search') && (t as HTMLInputElement).value) {
         (t as HTMLInputElement).value = '';
         this.q = '';
@@ -1863,6 +1896,93 @@ export class Terminal {
       e.preventDefault();
       first.focus();
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phone layout: panes, folding side windows, the command line behind a button, swipes
+
+  /** Phones: show the quest window or the world pane (banner + side windows). */
+  private setPane(p: Pane, quiet = false): void {
+    const desk = this.$<HTMLElement>('.tm-desktop');
+    if (!desk) return;
+    const changed = this.pane !== p;
+    this.pane = p;
+    desk.dataset.pane = p;
+    const world = this.$<HTMLElement>('.tm-railbtn[data-world]');
+    world?.classList.toggle('on', p === 'world');
+    if (p === 'world') world?.setAttribute('aria-current', 'page');
+    else world?.removeAttribute('aria-current');
+    if (!changed || quiet) return;
+    if (p === 'world') {
+      this.root.querySelectorAll<HTMLElement>('.tm-railbtn[data-view]').forEach((b) => {
+        b.classList.remove('on');
+        b.removeAttribute('aria-current');
+      });
+      desk.scrollTo({ top: 0 });
+      desk.classList.remove('swap');
+      void desk.offsetWidth;
+      desk.classList.add('swap');
+      this.narrate();
+    }
+  }
+
+  private toggleFold(id: SideWin): void {
+    const w = this.winEl(id);
+    if (!w) return;
+    const folded = !this.folds.has(id);
+    if (folded) this.folds.add(id);
+    else this.folds.delete(id);
+    w.classList.toggle('folded', folded);
+    w.querySelector('[data-fold]')?.setAttribute('aria-expanded', String(!folded));
+    try {
+      localStorage.setItem(FOLD_KEY, JSON.stringify([...this.folds]));
+    } catch { /* ignore */ }
+  }
+
+  /** Phones keep the command line folded away behind the >_ button. */
+  private toggleCmd(open: boolean, focus = false): void {
+    if (this.cmdOpen === open) return;
+    this.cmdOpen = open;
+    this.$('.tm-screen')?.classList.toggle('cmd-open', open);
+    const b = this.$<HTMLElement>('[data-act="cmd"]');
+    b?.classList.toggle('on', open);
+    b?.setAttribute('aria-expanded', String(open));
+    if (!focus) return;
+    if (open) {
+      this.cmdInput.focus({ preventScroll: true });
+      this.updateCaret();
+    } else if (document.activeElement === this.cmdInput) {
+      b?.focus({ preventScroll: true });
+    }
+  }
+
+  private onTouchStart(e: TouchEvent): void {
+    const t = e.target as HTMLElement;
+    // Horizontal scrollers, fields and the bars keep their own gestures.
+    if (e.touches.length !== 1 || this.modal || this.booting || !isPhone() || t.closest('.tm-toolbar, input, textarea, select, .tm-taskbar, .tm-rail, .tm-menubar, .tm-modalwrap')) {
+      this.swipe = undefined;
+      return;
+    }
+    const p = e.touches[0];
+    this.swipe = { x: p.clientX, y: p.clientY, t: performance.now() };
+  }
+
+  /** Swipe left / right on the board: next / previous view (the world pane sits after MANA). */
+  private onTouchEnd(e: TouchEvent): void {
+    const s = this.swipe;
+    this.swipe = undefined;
+    if (!s || this.modal || e.changedTouches.length !== 1) return;
+    const p = e.changedTouches[0];
+    const dx = p.clientX - s.x;
+    const dy = p.clientY - s.y;
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2 || performance.now() - s.t > 700) return;
+    const order: (View | 'world')[] = [...VIEWS.map((v) => v.id), 'world'];
+    const i = order.indexOf(this.pane === 'world' ? 'world' : this.view);
+    const next = order[i + (dx < 0 ? 1 : -1)];
+    if (!next) return feedback('error');
+    feedback('tap');
+    if (next === 'world') this.setPane('world');
+    else this.go(next);
   }
 
   // ---------------------------------------------------------------------------
