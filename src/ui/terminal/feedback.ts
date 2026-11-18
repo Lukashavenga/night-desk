@@ -58,9 +58,11 @@ function tone(a: AudioContext, freq: number, start: number, dur: number, type: O
 }
 
 export function feedback(kind: Kind): void {
-  // Browsers only allow vibration after the user has interacted with the page.
-  const activated = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? false;
-  if (activated && 'vibrate' in navigator) {
+  // Browsers only allow vibration and audio after the user has interacted with the page;
+  // trying earlier just logs autoplay warnings.
+  const activated = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? true;
+  if (!activated) return;
+  if ('vibrate' in navigator) {
     try {
       navigator.vibrate(VIBES[kind]);
     } catch { /* ignore */ }
