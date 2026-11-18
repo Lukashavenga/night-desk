@@ -92,7 +92,7 @@ export const okUrl = (u: string | undefined) => /^https:\/\/\S+$/i.test(u ?? '')
 
 const iso = (minsAgo: number) => new Date(Date.now() - minsAgo * 60_000).toISOString();
 
-function sampleState(many: boolean): BoardState {
+export function sampleState(many: boolean): BoardState {
   const P = (p: Partial<BoardProject> & { id: string; name: string; category: Area }): BoardProject => ({
     status: 'now', attention: '', lastStopped: '', nextAction: '', waitingOn: '', notes: '', claudeUrl: 'https://claude.ai/code',
     repoUrl: `https://github.com/example/${p.id}`, color: '', updatedBy: 'you', ...p,

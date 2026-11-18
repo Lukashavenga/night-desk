@@ -77,7 +77,7 @@ async function main(): Promise<void> {
   const dressing = buildSetDressing(fx);
   scene.add(dressing.group);
   monitors.dress = dressing.dressCrt;
-  const { store: board } = createBoard(params);
+  const { store: board } = await createBoard(params);
   monitors.setChannels(CHANNELS);
   // Info screens read the board and live weather.
   let latestWeather: Weather | undefined;

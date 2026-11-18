@@ -4,3 +4,6 @@ test-results/
 *.log
 .DS_Store
 screenshots/review/
+
+# Local mirror of the real Project Board (personal data)
+/data/
