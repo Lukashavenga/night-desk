@@ -1,6 +1,6 @@
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, ConeGeometry, CylinderGeometry, DoubleSide,
-  ExtrudeGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Shape,
+  ExtrudeGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, SRGBColorSpace, Shape,
   Vector3, type Material,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -19,7 +19,7 @@ export function pageTop(u: number): number {
 /** Where the goblin stands on the left page (the pillared entry hall, room 1, at the back outer corner), notebook-local. */
 export const NOTEBOOK_STAND = { x: -PAGE_W * 0.8 - 0.0015, y: pageTop(0.8) + 0.0002, z: -PAGE_D * 0.26 };
 
-function mesh(geo: BufferGeometry, mat: Material, x = 0, y = 0, z = 0, shadow = true): Mesh {
+function mesh(geo: BufferGeometry, mat: Material | Material[], x = 0, y = 0, z = 0, shadow = true): Mesh {
   const m = new Mesh(geo, mat);
   m.position.set(x, y, z);
   m.castShadow = shadow;
@@ -418,6 +418,35 @@ function pencil(): Group {
 }
 
 /**
+ * Fore-edge of the page block: hairline sheet edges, a few sheets that stand a little proud, and handling grime.
+ * Extrude UVs are in metres (y on the caps' v, on the side walls' u), so one strip serves both, rotated.
+ */
+function pageEdgeTexture(vertical: boolean): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = vertical ? 8 : 256;
+  c.height = vertical ? 256 : 8;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#e8dec6';
+  ctx.fillRect(0, 0, c.width, c.height);
+  let s = 5;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 256; i += 2) {
+    const a = 0.06 + r() * 0.14;
+    ctx.fillStyle = r() > 0.85 ? `rgba(255,252,240,${a + 0.2})` : `rgba(110,86,50,${a})`;
+    if (vertical) ctx.fillRect(0, i, 8, 1);
+    else ctx.fillRect(i, 0, 1, 8);
+  }
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.wrapS = t.wrapT = RepeatWrapping;
+  // 256 px covers 9 mm of stack: ~0.07 mm per line pair, close to real 90 gsm sheets at this distance.
+  if (vertical) t.repeat.set(1, 1 / 0.009);
+  else t.repeat.set(1 / 0.009, 1);
+  t.anisotropy = 8;
+  return t;
+}
+
+/**
  * A big hardback sketchbook lying open: a bold ink dungeon map on the left page, a longship doodle and a to-do list on
  * the right, margin notes, a coffee ring, a page corner curling up, a ribbon bookmark and a pencil in the gutter.
  */
@@ -425,7 +454,10 @@ export function sketchbook(): Group {
   const g = new Group();
   const art = pageArt();
   const paper = new MeshStandardMaterial({ map: art, roughness: 0.9, side: DoubleSide });
-  const edges = new MeshStandardMaterial({ color: '#e6dcc4', roughness: 0.95 });
+  const edges = [
+    new MeshStandardMaterial({ map: pageEdgeTexture(true), roughness: 0.95 }),
+    new MeshStandardMaterial({ map: pageEdgeTexture(false), roughness: 0.95 }),
+  ];
   const cloth = new MeshPhysicalMaterial({ color: '#3b2a22', roughness: 0.75, sheen: 0.4, sheenColor: '#7a5a48', sheenRoughness: 0.6 });
 
   // Hard covers: two boards and the spine, lying flat with a little overhang.

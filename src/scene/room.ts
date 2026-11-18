@@ -432,9 +432,33 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const feltMat = new MeshStandardMaterial({ roughness: 0.95, color: '#a9c8a8' });
   applyPbr(feltMat, deskmatUrl, { normalStrength: 5, roughness: [0.85, 1], anisotropy: an });
   feltMat.map!.wrapS = feltMat.map!.wrapT = 1001; // ClampToEdge: the mat has a border
-  const mat = new Mesh(new PlaneGeometry(0.98, 0.42), feltMat);
-  mat.rotation.x = -Math.PI / 2;
-  mat.position.set(0.05, ROOM.deskTop + 0.002, 0.3);
+  // A real 3 mm pad with rounded corners and a stitched rubber edge, sized (same aspect as the art) so the
+  // keyboard and mouse sit on it and the sketchbook, notes, die and duck sit clear of it on the walnut.
+  const MW = 0.645;
+  const MD = 0.277;
+  const MT = 0.003;
+  const mr = 0.014;
+  const padShape = new Shape();
+  padShape.moveTo(-MW / 2 + mr, -MD / 2);
+  padShape.lineTo(MW / 2 - mr, -MD / 2);
+  padShape.quadraticCurveTo(MW / 2, -MD / 2, MW / 2, -MD / 2 + mr);
+  padShape.lineTo(MW / 2, MD / 2 - mr);
+  padShape.quadraticCurveTo(MW / 2, MD / 2, MW / 2 - mr, MD / 2);
+  padShape.lineTo(-MW / 2 + mr, MD / 2);
+  padShape.quadraticCurveTo(-MW / 2, MD / 2, -MW / 2, MD / 2 - mr);
+  padShape.lineTo(-MW / 2, -MD / 2 + mr);
+  padShape.quadraticCurveTo(-MW / 2, -MD / 2, -MW / 2 + mr, -MD / 2);
+  const padGeo = new ExtrudeGeometry(padShape, { depth: MT - 0.001, bevelEnabled: true, bevelThickness: 0.0005, bevelSize: 0.0006, bevelSegments: 2, curveSegments: 6 });
+  // Caps (group 0) take the art across the whole top: map shape coords to 0..1.
+  const capRange = padGeo.groups[0];
+  const puv = padGeo.attributes.uv;
+  const ppos = padGeo.attributes.position;
+  for (let i = capRange.start; i < capRange.start + capRange.count; i++) puv.setXY(i, ppos.getX(i) / MW + 0.5, ppos.getY(i) / MD + 0.5);
+  padGeo.rotateX(-Math.PI / 2);
+  const edgeMat = new MeshStandardMaterial({ color: '#16120f', roughness: 0.85 });
+  const mat = new Mesh(padGeo, [feltMat, edgeMat]);
+  mat.position.set(0.1475, ROOM.deskTop + 0.0007, 0.29);
+  mat.castShadow = true;
   mat.receiveShadow = true;
   mat.name = 'deskmat';
   g.add(mat);

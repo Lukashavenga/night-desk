@@ -395,6 +395,56 @@ function steamTexture(seed: number): CanvasTexture {
   return new CanvasTexture(c);
 }
 
+/**
+ * Glaze surface in lathe UVs (u around from the +z side, v up the profile): G = roughness, used for both the
+ * base and the clearcoat. Mostly glassy, with greasy fingerprint smudges either side of the handle (u ~ 0.25)
+ * and a lip mark opposite it; the bump channel is a faint orange-peel ripple.
+ */
+function glazeSurface(): { surf: CanvasTexture; bump: CanvasTexture } {
+  const [c, ctx] = canvas(512, 256);
+  ctx.fillStyle = 'rgb(0,40,0)';
+  ctx.fillRect(0, 0, 512, 256);
+  const r = rng(23);
+  const print = (u: number, v: number, s: number, a: number) => {
+    const x = u * 512;
+    const y = (1 - v) * 256;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a);
+    // Whorl ridges: concentric rough ellipses, faded toward the edge of the print.
+    for (let k = 1; k <= 9; k++) {
+      ctx.strokeStyle = `rgba(0,${150 - k * 9},0,${0.5 - k * 0.04})`;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(r() * 0.8, r() * 0.8, k * 1.3 * s, k * 1.8 * s, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  // Fingers wrap the body beside the handle; the thumb sits high on the other side.
+  for (const [u, v, s, a] of [[0.97, 0.5, 1.4, 0.2], [0.03, 0.36, 1.2, -0.1], [0.15, 0.55, 1.4, 0.3], [0.13, 0.4, 1.3, 0.2], [0.34, 0.6, 1.3, -0.3], [0.37, 0.45, 1.5, -0.4], [0.31, 0.78, 1.0, 0.1]]) print(u, v, s, a);
+  // Lip mark where it's drunk from, opposite the handle.
+  const lip = ctx.createRadialGradient(0.75 * 512, 0.03 * 256, 0, 0.75 * 512, 0.03 * 256, 40);
+  lip.addColorStop(0, 'rgba(0,140,0,0.6)');
+  lip.addColorStop(1, 'rgba(0,140,0,0)');
+  ctx.fillStyle = lip;
+  ctx.fillRect(0, 0, 512, 40);
+  const [b, bctx] = canvas(512, 256);
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 2600; i++) {
+    const x = r() * 512;
+    const y = r() * 256;
+    const g = bctx.createRadialGradient(x, y, 0, x, y, 3 + r() * 4);
+    const l = r() > 0.5 ? 255 : 0;
+    g.addColorStop(0, `rgba(${l},${l},${l},0.08)`);
+    g.addColorStop(1, `rgba(${l},${l},${l},0)`);
+    bctx.fillStyle = g;
+    bctx.fillRect(x - 8, y - 8, 16, 16);
+  }
+  return { surf: toTexture(c, false), bump: toTexture(b, false) };
+}
+
 /** Dark-glazed stoneware mug with coffee and rising steam. */
 export function mugWithSteam(particles: number): { group: Group; update(t: number, dt: number): void } {
   const g = new Group();
@@ -403,8 +453,10 @@ export function mugWithSteam(particles: number): { group: Group; update(t: numbe
   // Materials. Glaze textures are grey speckle; vertex colours carry the glaze colour so it can
   // break to rust at the rim and pool darker toward the glaze edge.
   const speck = speckle('#c4c4c4', [['#ffffff', 700, 1.0], ['#e8d2b0', 160, 1.6], ['#505050', 260, 0.9]], 7);
+  const gs = glazeSurface();
   const glaze = new MeshPhysicalMaterial({
-    map: speck, vertexColors: true, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.06, specularIntensity: 0.6,
+    map: speck, vertexColors: true, roughness: 1.4, roughnessMap: gs.surf, clearcoat: 1, clearcoatRoughness: 0.85, clearcoatRoughnessMap: gs.surf,
+    bumpMap: gs.bump, bumpScale: 0.6, specularIntensity: 0.6,
   });
   const liner = new MeshPhysicalMaterial({
     map: speckle('#ebe0c8', [['#8a6a48', 260, 0.9], ['#c9b79a', 200, 1.6]], 3),

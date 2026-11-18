@@ -1,7 +1,89 @@
 import {
-  CanvasTexture, Group, IcosahedronGeometry, Mesh, MeshPhysicalMaterial, Quaternion, SRGBColorSpace, Vector3,
+  BufferAttribute, BufferGeometry, CanvasTexture, Group, IcosahedronGeometry, Mesh, MeshPhysicalMaterial, Quaternion, SRGBColorSpace, Vector2, Vector3,
 } from 'three';
 import { diceTick } from '../interact/sfx';
+import { blob } from './contactShadows';
+
+/**
+ * A d20 with tumbled, rounded edges: each face is subdivided and pushed onto a smooth-max of the 20 face planes,
+ * so the faces stay flat with eased edges and corners. Every face patch keeps its own atlas UVs; shared edge
+ * vertices land on the same point, so the patches meet without seams. Normals come from the smooth-max gradient.
+ */
+function roundedD20(normals: Vector3[], inradius: number, uvs: Vector2[][], corners: Vector3[][], sharp: number): { geo: BufferGeometry; rest: number } {
+  const k = sharp / inradius;
+  const field = (x: Vector3, grad?: Vector3): number => {
+    let m = -Infinity;
+    const e: number[] = [];
+    for (const n of normals) {
+      const v = k * (n.dot(x) - inradius);
+      e.push(v);
+      if (v > m) m = v;
+    }
+    let sum = 0;
+    for (let i = 0; i < e.length; i++) sum += (e[i] = Math.exp(e[i] - m));
+    if (grad) {
+      grad.set(0, 0, 0);
+      for (let i = 0; i < e.length; i++) grad.addScaledVector(normals[i], e[i] / sum);
+      grad.normalize();
+    }
+    return (m + Math.log(sum)) / k;
+  };
+  const tmp = new Vector3();
+  const project = (d: Vector3, out: Vector3) => {
+    let lo = inradius * 0.5;
+    let hi = inradius * 2;
+    for (let i = 0; i < 28; i++) {
+      const mid = (lo + hi) / 2;
+      if (field(tmp.copy(d).multiplyScalar(mid)) > 0) hi = mid;
+      else lo = mid;
+    }
+    return out.copy(d).multiplyScalar((lo + hi) / 2);
+  };
+  const N = 7;
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const p = new Vector3();
+  const g = new Vector3();
+  for (let f = 0; f < 20; f++) {
+    const [A, B, C] = corners[f];
+    const [ua, ub, uc] = uvs[f];
+    const start = pos.length / 3;
+    const row: number[] = [];
+    for (let i = 0; i <= N; i++) {
+      row.push(pos.length / 3);
+      for (let j = 0; j <= N - i; j++) {
+        const b = i / N;
+        const c = j / N;
+        const a = 1 - b - c;
+        p.set(0, 0, 0).addScaledVector(A, a).addScaledVector(B, b).addScaledVector(C, c).normalize();
+        project(p, p);
+        field(p, g);
+        pos.push(p.x, p.y, p.z);
+        nrm.push(g.x, g.y, g.z);
+        uv.push(ua.x * a + ub.x * b + uc.x * c, ua.y * a + ub.y * b + uc.y * c);
+      }
+    }
+    void start;
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N - i; j++) {
+        const v0 = row[i] + j;
+        const v1 = row[i + 1] + j;
+        idx.push(v0, v1, v0 + 1);
+        if (j < N - i - 1) idx.push(v0 + 1, v1, v1 + 1);
+      }
+    }
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3));
+  geo.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  geo.setIndex(idx);
+  // Resting on a face: the face centre's distance from the middle.
+  const rest = project(normals[0].clone(), new Vector3()).length();
+  return { geo, rest };
+}
 import type { FloatText } from './floatText';
 
 const COLS = 5;
@@ -47,7 +129,7 @@ function numberAtlas(): CanvasTexture {
  */
 export class D20 {
   readonly group = new Group();
-  readonly mesh: Mesh<IcosahedronGeometry, MeshPhysicalMaterial>;
+  readonly mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>;
   private readonly radius: number;
   private readonly faceNormals: Vector3[] = [];
   private readonly faceNumber: number[] = [];
@@ -82,6 +164,8 @@ export class D20 {
       numbers[opp] = 21 - next;
       next++;
     }
+    const faceUvs: Vector2[][] = [];
+    const corners: Vector3[][] = [];
     for (let f = 0; f < 20; f++) {
       const n = numbers[f] - 1;
       const cx = (n % COLS) / COLS;
@@ -91,20 +175,27 @@ export class D20 {
       uv.setXY(f * 3, cx + w * 0.5, cy + h * 0.95);
       uv.setXY(f * 3 + 1, cx + w * 0.02, cy + h * 0.12);
       uv.setXY(f * 3 + 2, cx + w * 0.98, cy + h * 0.12);
+      faceUvs.push([0, 1, 2].map((k) => new Vector2(uv.getX(f * 3 + k), uv.getY(f * 3 + k))));
+      corners.push([0, 1, 2].map((k) => new Vector3().fromBufferAttribute(pos, f * 3 + k)));
       this.faceNormals.push(normals[f]);
       this.faceNumber.push(numbers[f]);
     }
-    geo.computeVertexNormals();
+    const rounded = roundedD20(normals, radius * 0.7947, faceUvs, corners, 16);
+    geo.dispose();
     this.baseMat = new MeshPhysicalMaterial({
       map: numberAtlas(), roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.06, sheen: 0.3, sheenColor: '#ff6060',
       emissive: '#3a0004', emissiveIntensity: 0.4,
     });
-    this.mesh = new Mesh(geo, this.baseMat);
+    this.mesh = new Mesh(rounded.geo, this.baseMat);
     this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
     this.mesh.name = 'd20';
     this.group.add(this.mesh);
-    // Resting on a face: centre sits at the inradius.
-    this.restY = radius * 0.7947;
+    const shadow = blob(radius * 2.4, radius * 2.4, 0.55);
+    shadow.position.y = 0.0015;
+    this.group.add(shadow);
+    // Resting on a face: centre sits at the (slightly rounded-in) face distance.
+    this.restY = rounded.rest;
     this.mesh.position.y = this.restY;
     this.mesh.quaternion.copy(this.orientationFor(1 + Math.floor(Math.random() * 20), Math.random() * Math.PI * 2));
   }

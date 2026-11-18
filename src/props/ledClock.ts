@@ -1,5 +1,9 @@
-import { CanvasTexture, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import {
+  BoxGeometry, CanvasTexture, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
+  MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Shape, TubeGeometry, Vector3,
+} from 'three';
+import { oiledWood, woodify } from '../render/woodTex';
+import { blob } from './contactShadows';
 import { amsterdamClock } from '../time/sceneTime';
 
 // Seven-segment layout: a b c d e f g
@@ -7,7 +11,7 @@ const DIGITS: Record<string, string> = {
   '0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg',
 };
 
-/** Orange seven-segment desk clock showing Amsterdam time. */
+/** Walnut wedge desk clock: orange seven-segment digits behind smoked acrylic, showing Amsterdam time. */
 export class LedClock {
   readonly group = new Group();
   private readonly canvas = document.createElement('canvas');
@@ -21,23 +25,65 @@ export class LedClock {
     this.ctx = this.canvas.getContext('2d')!;
     this.tex = new CanvasTexture(this.canvas);
     this.tex.colorSpace = SRGBColorSpace;
-    const body = new Mesh(
-      new RoundedBoxGeometry(0.19, 0.078, 0.06, 4, 0.008),
-      new MeshPhysicalMaterial({ color: '#141010', roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05 }),
-    );
-    body.position.y = 0.039;
+    // Walnut wedge (190 x 78 x 60 mm): the front leans back 9 degrees, every arris eased. Built as a side
+    // profile extruded across the width, then turned so the profile lies in the y-z plane.
+    const W = 0.19, H = 0.078, Dp = 0.06;
+    const lean = 0.157;
+    const fTop = Dp / 2 - H * Math.tan(lean);
+    const bev = 0.003;
+    const side = new Shape();
+    // Profile in (u = -z, v = y), inset by the bevel so the extrusion's bevel brings it back to size.
+    side.moveTo(-Dp / 2 + bev, bev).lineTo(Dp / 2 - bev, bev).lineTo(Dp / 2 - bev, H - bev).lineTo(-fTop + bev * 0.6, H - bev).closePath();
+    const bodyGeo = new ExtrudeGeometry(side, { depth: W - 2 * bev, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 3, curveSegments: 1 });
+    bodyGeo.translate(0, 0, -(W - 2 * bev) / 2);
+    bodyGeo.rotateY(Math.PI / 2); // extrusion runs along x; profile u maps to -z, so the slant (negative u) faces front
+    const body = new Mesh(woodify(bodyGeo, '#8a6a56'), oiledWood({ roughness: 0.78, bevel: 0.0015, wear: 0.002 }));
     body.castShadow = true;
     body.receiveShadow = true;
-    const face = new Mesh(new PlaneGeometry(0.172, 0.064), new MeshBasicMaterial({ map: this.tex, toneMapped: false, color: '#ffffff' }));
-    face.position.set(0, 0.039, 0.0305);
+    // Smoked acrylic window set into the slanted front; the digits sit just behind it.
+    const front = new Group();
+    front.position.set(0, H / 2, (Dp / 2 + fTop) / 2 + 0.0008); // proud of the bevelled wood face
+    front.rotation.x = -lean;
+    const face = new Mesh(new PlaneGeometry(0.158, 0.056), new MeshBasicMaterial({ map: this.tex, toneMapped: false, color: '#ffffff' }));
     face.material.color.setScalar(2.4);
-    // Smoked acrylic in front of the digits.
+    face.position.z = 0.0004;
     const acrylic = new Mesh(
-      new PlaneGeometry(0.176, 0.068),
-      new MeshPhysicalMaterial({ color: '#000000', roughness: 0.05, clearcoat: 1, transparent: true, opacity: 0.25, envMapIntensity: 1.5 }),
+      new PlaneGeometry(0.166, 0.062),
+      new MeshPhysicalMaterial({ color: '#000000', roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.04, transparent: true, opacity: 0.32 }),
     );
-    acrylic.position.set(0, 0.039, 0.0312);
-    this.group.add(body, face, acrylic);
+    acrylic.position.z = 0.0011;
+    // Thin dark bezel frame where the acrylic meets the wood.
+    const bezel = new Mesh(new PlaneGeometry(0.17, 0.066), new MeshStandardMaterial({ color: '#0d0a08', roughness: 0.6 }));
+    bezel.position.z = 0.0001;
+    front.add(bezel, face, acrylic);
+    // Two set buttons on top and rubber feet underneath.
+    const metal = new MeshStandardMaterial({ color: '#b9b2a6', metalness: 1, roughness: 0.32 });
+    for (const x of [0.055, 0.072]) {
+      const btn = new Mesh(new CylinderGeometry(0.0035, 0.0038, 0.0022, 16), metal);
+      btn.position.set(x, H + 0.0009, -0.012);
+      this.group.add(btn);
+    }
+    const rubber = new MeshStandardMaterial({ color: '#111', roughness: 0.9 });
+    for (const [x, z] of [[-0.08, 0.02], [0.08, 0.02], [-0.08, -0.02], [0.08, -0.02]]) {
+      const foot = new Mesh(new CylinderGeometry(0.0045, 0.0045, 0.0016, 12), rubber);
+      foot.position.set(x, 0.0008, z);
+      this.group.add(foot);
+    }
+    body.position.y = 0.0016;
+    front.position.y += 0.0016;
+    // USB lead out of the back, lying slack on the desk and running off behind the monitors.
+    const lead = new CatmullRomCurve3([
+      new Vector3(0.06, 0.012, -Dp / 2 + 0.001), new Vector3(0.062, 0.006, -Dp / 2 - 0.012), new Vector3(0.07, 0.0022, -Dp / 2 - 0.04),
+      new Vector3(0.1, 0.0022, -0.13), new Vector3(0.09, 0.0022, -0.22), new Vector3(0.05, 0.0022, -0.32), new Vector3(0.03, 0.0022, -0.42),
+    ]);
+    const cable = new Mesh(new TubeGeometry(lead, 60, 0.0018, 6, false), new MeshStandardMaterial({ color: '#16130f', roughness: 0.55 }));
+    cable.castShadow = true;
+    const plug = new Mesh(new BoxGeometry(0.008, 0.005, 0.012), new MeshStandardMaterial({ color: '#1b1814', roughness: 0.5 }));
+    plug.position.set(0.06, 0.012, -Dp / 2 - 0.004);
+    this.group.add(body, front, cable, plug);
+    const shadow = blob(W * 1.25, Dp * 1.6, 0.5);
+    shadow.position.y = 0.0015;
+    this.group.add(shadow);
     this.group.name = 'led_clock';
   }
 
