@@ -421,24 +421,56 @@ export function luckyCat(fx: FloatText): { group: Group; paw: Group; click(now: 
   };
 }
 
+/** A painted goblin miniature on a flocked base: hunched, big ears, spear and a little shield. */
 export function goblin(): Group {
   const g = new Group();
-  const skin = new MeshStandardMaterial({ color: '#5f8a34', roughness: 0.5 });
-  const cloth = new MeshStandardMaterial({ color: '#5a3a22', roughness: 0.8 });
-  g.add(mesh(new CylinderGeometry(0.016, 0.017, 0.004, 20), new MeshStandardMaterial({ color: '#222', roughness: 0.4 }), 0, 0.002, 0));
-  for (const s of [-1, 1]) g.add(mesh(new CapsuleGeometry(0.003, 0.012, 4, 8), skin, s * 0.004, 0.012, 0));
-  g.add(mesh(new CapsuleGeometry(0.007, 0.01, 6, 12), cloth, 0, 0.026, 0));
-  g.add(mesh(new SphereGeometry(0.008, 16, 12), skin, 0, 0.042, 0.001));
-  for (const s of [-1, 1]) {
-    const ear = mesh(new ConeGeometry(0.003, 0.016, 8), skin, s * 0.012, 0.044, 0, false);
-    ear.rotation.z = s * 1.3;
-    g.add(ear);
-    g.add(mesh(new SphereGeometry(0.0015, 6, 4), new MeshBasicMaterial({ color: '#ffd23a' }), s * 0.003, 0.044, 0.008, false));
+  const skin = new MeshPhysicalMaterial({ color: '#6a9a3a', roughness: 0.45, clearcoat: 0.2 });
+  const cloth = new MeshStandardMaterial({ color: '#6a4026', roughness: 0.85 });
+  const leather = new MeshStandardMaterial({ color: '#3a2416', roughness: 0.6 });
+  const steel = new MeshStandardMaterial({ color: '#aab0b8', metalness: 0.9, roughness: 0.3 });
+  // Base: black rim with static-grass flock and a pebble.
+  g.add(mesh(new CylinderGeometry(0.0165, 0.0175, 0.004, 24), new MeshPhysicalMaterial({ color: '#1a1816', roughness: 0.3, clearcoat: 0.6 }), 0, 0.002, 0));
+  g.add(mesh(new CylinderGeometry(0.0155, 0.0155, 0.0012, 24), new MeshStandardMaterial({ color: '#5a6a2a', roughness: 1 }), 0, 0.0045, 0, false));
+  g.add(mesh(new SphereGeometry(0.003, 8, 6), new MeshStandardMaterial({ color: '#7a7470', roughness: 0.9 }), -0.009, 0.005, 0.006, false));
+  // Bandy legs, loincloth, hunched torso, belt.
+  for (const sd of [-1, 1]) {
+    const leg = mesh(new CapsuleGeometry(0.0028, 0.011, 4, 8), skin, sd * 0.0045, 0.012, 0);
+    leg.rotation.z = sd * 0.25;
+    g.add(leg, mesh(new SphereGeometry(0.0034, 8, 6), skin, sd * 0.006, 0.0058, 0.002, false));
   }
-  const spear = mesh(new CylinderGeometry(0.0009, 0.0009, 0.06, 6), new MeshStandardMaterial({ color: '#6a4a2a' }), 0.011, 0.034, 0.004);
-  spear.rotation.z = -0.15;
-  g.add(spear);
-  g.add(mesh(new ConeGeometry(0.0025, 0.008, 6), new MeshStandardMaterial({ color: '#aab0b8', metalness: 0.9, roughness: 0.3 }), 0.0155, 0.067, 0.004, false));
+  g.add(mesh(new CylinderGeometry(0.0072, 0.0085, 0.008, 12), cloth, 0, 0.02, 0));
+  const torso = mesh(new CapsuleGeometry(0.0068, 0.009, 6, 12), skin, 0, 0.03, 0.002);
+  torso.rotation.x = 0.35;
+  g.add(torso, mesh(new TorusGeometry(0.0074, 0.0013, 6, 16).rotateX(Math.PI / 2), leather, 0, 0.0245, 0.0005, false));
+  // Head: big skull, long nose, wide ears, yellow eyes, little fangs.
+  const head = new Group();
+  head.add(mesh(new SphereGeometry(0.0082, 16, 12), skin, 0, 0, 0));
+  const nose = mesh(new ConeGeometry(0.0024, 0.009, 8), skin, 0, -0.0015, 0.0085, false);
+  nose.rotation.x = Math.PI / 2 + 0.3;
+  head.add(nose);
+  for (const sd of [-1, 1]) {
+    const ear = mesh(new ConeGeometry(0.0034, 0.017, 8), skin, sd * 0.0125, 0.002, -0.001, false);
+    ear.rotation.z = sd * 1.25;
+    ear.scale.z = 0.4;
+    head.add(ear);
+    head.add(mesh(new SphereGeometry(0.0016, 8, 6), new MeshBasicMaterial({ color: new Color('#ffd23a').multiplyScalar(1.4), toneMapped: false }), sd * 0.0034, 0.0018, 0.0072, false));
+    head.add(mesh(new ConeGeometry(0.0007, 0.002, 4), new MeshStandardMaterial({ color: '#eee6cc' }), sd * 0.002, -0.005, 0.0068, false));
+  }
+  head.position.set(0, 0.043, 0.005);
+  head.rotation.x = 0.15;
+  g.add(head);
+  // Arms: spear in the right hand, round shield on the left.
+  const arm = mesh(new CapsuleGeometry(0.0022, 0.012, 4, 8), skin, 0.009, 0.031, 0.004);
+  arm.rotation.z = -0.5;
+  g.add(arm);
+  const spear = mesh(new CylinderGeometry(0.0008, 0.0008, 0.07, 6), new MeshStandardMaterial({ color: '#6a4a2a' }), 0.0125, 0.036, 0.006);
+  spear.rotation.z = -0.1;
+  g.add(spear, mesh(new ConeGeometry(0.0022, 0.009, 6), steel, 0.0161, 0.074, 0.006, false));
+  const shield = mesh(new CylinderGeometry(0.0085, 0.0085, 0.0016, 18).rotateX(Math.PI / 2), new MeshStandardMaterial({ color: '#7a2a1a', roughness: 0.6 }), -0.0105, 0.027, 0.006);
+  shield.rotation.y = -0.5;
+  g.add(shield);
+  const boss = mesh(new SphereGeometry(0.0022, 8, 6), steel, -0.012, 0.027, 0.0088, false);
+  g.add(boss);
   g.name = 'goblin_mini';
   return g;
 }
@@ -508,15 +540,37 @@ export function cassettes(): Group {
   return g;
 }
 
+/** A 90s two-button ball mouse in yellowed beige plastic, its cord snaking back to the CRTs. */
 export function mouse(): Group {
   const g = new Group();
-  const shell = mesh(new SphereGeometry(0.03, 24, 16), new MeshPhysicalMaterial({ color: '#222028', roughness: 0.35, clearcoat: 0.6 }), 0, 0.012, 0);
-  shell.scale.set(0.75, 0.45, 1.25);
-  g.add(shell);
-  const stripe = new Mesh(new BoxGeometry(0.044, 0.002, 0.06), new MeshBasicMaterial({ color: new Color('#b34dff').multiplyScalar(2), toneMapped: false }));
-  stripe.position.y = 0.0015;
-  g.add(stripe);
-  g.add(mesh(new BoxGeometry(0.002, 0.006, 0.022), new MeshStandardMaterial({ color: '#111' }), 0, 0.024, -0.012, false));
+  const plastic = new MeshPhysicalMaterial({ color: '#d8ccb0', roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.5 });
+  const geo = new SphereGeometry(1, 40, 24);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    let y = p.getY(i);
+    const z = p.getZ(i);
+    y = y < 0 ? y * 0.15 : y * (0.75 + 0.25 * z); // flat underside, hump toward the palm (+z)
+    const w = 1 - 0.12 * Math.max(0, -z); // narrower at the button end
+    p.setXYZ(i, x * 0.031 * w, y * 0.026 + 0.004, z * 0.05);
+  }
+  geo.computeVertexNormals();
+  const body = new Mesh(geo, plastic);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
+  // Button split and the seam between the buttons and the palm rest.
+  const groove = new MeshStandardMaterial({ color: '#4a4236', roughness: 0.8 });
+  g.add(mesh(new BoxGeometry(0.0012, 0.004, 0.034), groove, 0, 0.0245, -0.03, false));
+  const seam = mesh(new BoxGeometry(0.05, 0.003, 0.0012), groove, 0, 0.0262, -0.012, false);
+  seam.rotation.x = 0.35;
+  g.add(seam);
+  // Cord out of the nose, across the mat and back toward the wall.
+  const cord = new CatmullRomCurve3([
+    new Vector3(0, 0.008, -0.05), new Vector3(0.004, 0.004, -0.08), new Vector3(-0.02, 0.003, -0.12),
+    new Vector3(-0.05, 0.003, -0.17), new Vector3(-0.03, 0.003, -0.24), new Vector3(0.02, 0.01, -0.32),
+  ]);
+  g.add(mesh(new TubeGeometry(cord, 60, 0.0018, 6, false), new MeshStandardMaterial({ color: '#cfc4a8', roughness: 0.6 }), 0, 0, 0));
   g.name = 'mouse';
   return g;
 }
