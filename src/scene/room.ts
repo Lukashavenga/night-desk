@@ -15,6 +15,7 @@ import { palette } from './palette';
 import { framedArt } from '../props/frames';
 import { buildCurtains } from '../props/curtains';
 import { applyPbr, gradientTexture } from '../render/texTools';
+import { mergeWood, oiledWood, woodBoard } from '../render/woodTex';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { buildDeskBase } from './deskBase';
 
@@ -94,8 +95,28 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   // Oiled, worn finish: a faint satin sheen where hands rub, dry and matte in the scratches.
   const deskTopMat = new MeshPhysicalMaterial({ color: '#f4e6dc', clearcoat: 0.18, clearcoatRoughness: 0.45, specularIntensity: 0.65, envMapIntensity: 0.8 });
   applyPbr(deskTopMat, desktopUrl, { normalStrength: 2.2, roughness: [0.5, 0.88], anisotropy: an, repeat: [0.62, 1.24] });
-  const shelfMat = new MeshPhysicalMaterial({ color: '#d8c0a8', clearcoat: 0.1, clearcoatRoughness: 0.55, specularIntensity: 0.6 });
-  applyPbr(shelfMat, woodUrl, { normalStrength: 1.2, soften: 2, roughness: [0.55, 0.85], anisotropy: an });
+  // Shelving and sill: procedural walnut, matte oil (no clearcoat), eased and worn arrises, end grain on cut ends.
+  const shelfMat = oiledWood({ color: '#fff0e6', roughness: 1.04, bevel: 0.0035, wear: 0.006, specularIntensity: 0.5 });
+  const shelfEndMat = oiledWood({ endGrain: true, roughness: 1.05, bevel: 0.002, wear: 0.002, specularIntensity: 0.35 });
+  /** Boards in world space, merged into one long-grain mesh and one end-grain mesh per group. */
+  const boards = (parts: { size: [number, number, number]; pos: [number, number, number]; grain?: 'x' | 'y' | 'z'; tint: string; seed: number }[], name: string) => {
+    const sides = [];
+    const ends = [];
+    for (const p of parts) {
+      const b = woodBoard(...p.size, { grain: p.grain, tint: p.tint, seed: p.seed });
+      sides.push(b.sides.translate(...p.pos));
+      ends.push(b.ends.translate(...p.pos));
+    }
+    const grp = new Group();
+    grp.name = name;
+    for (const [geo, m] of [[mergeWood(sides), shelfMat], [mergeWood(ends), shelfEndMat]] as const) {
+      const mesh = new Mesh(geo, m);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      grp.add(mesh);
+    }
+    return grp;
+  };
   const frameMat = new MeshPhysicalMaterial({ color: palette.windowFrame, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.35 });
 
   const { wallZ, leftX, rightX, height, window: win } = ROOM;
@@ -214,12 +235,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   frame.add(rbox(fw, wh, 0.09, frameMat, win.x1 - fw / 2, wy, fz));
   for (const k of [1 / 3, 2 / 3]) frame.add(rbox(0.032, wh, 0.05, frameMat, win.x0 + ww * k, wy, fz, 0.01));
   frame.add(rbox(ww, 0.032, 0.05, frameMat, wx, win.y0 + wh * 0.66, fz, 0.01));
-  frame.add(box(ww + 0.16, 0.03, 0.18, shelfMat, wx, win.y0 - 0.015, wallZ + 0.04, 0.8));
-  const sillNose = new Mesh(new CylinderGeometry(0.02, 0.02, ww + 0.16, 24), shelfMat);
-  sillNose.rotation.z = Math.PI / 2;
-  sillNose.position.set(wx, win.y0 - 0.02, wallZ + 0.13);
-  sillNose.castShadow = true;
-  frame.add(sillNose);
+  frame.add(boards([{ size: [ww + 0.16, 0.036, 0.2], pos: [wx, win.y0 - 0.018, wallZ + 0.05], tint: '#f0dccb', seed: 7 }], 'window_sill'));
   g.add(frame);
   const pane = new Mesh(
     new PlaneGeometry(ww, wh),
@@ -245,7 +261,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   // Crafted walnut base: drawer pedestals, plinth, mouldings, apron drawer (see deskBase.ts).
   desk.add(buildDeskBase({
     x0: dx0, x1: dx1, underY: ROOM.deskTop - 0.05, front: ROOM.deskFront, back: wallZ,
-    pedX: [dx0 + 0.25, dx1 - 0.25], pedW: 0.46, deskMat, walnutMat, darkWalnut,
+    pedX: [dx0 + 0.25, dx1 - 0.25], pedW: 0.46, darkWalnut,
   }));
   g.add(desk);
 
@@ -260,21 +276,22 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   mat.name = 'deskmat';
   g.add(mat);
 
-  // Shelves on the right
-  const shelves = new Group();
-  shelves.name = 'shelves';
+  // Shelves on the right: three walnut boards through-housed in a wall-hung upright, each board cut from a
+  // different part of the log (own tone and figure), their ends proud of the upright to show the end grain.
   const sd = ROOM.shelfDepth;
   const sz = wallZ + sd / 2;
   const [rx0, rx1] = ROOM.shelfRightX;
-  for (const y of [ROOM.shelfLow, ROOM.shelfHigh, 2.06]) {
-    shelves.add(box(rx1 - rx0, 0.03, sd - 0.015, shelfMat, (rx0 + rx1) / 2, y - 0.015, sz - 0.0075, 0.8));
-    const sn = new Mesh(new CylinderGeometry(0.015, 0.015, rx1 - rx0, 20), shelfMat);
-    sn.rotation.z = Math.PI / 2;
-    sn.position.set((rx0 + rx1) / 2, y - 0.015, wallZ + sd - 0.015);
-    sn.castShadow = true;
-    shelves.add(sn);
-  }
-  shelves.add(box(0.025, 2.06 - ROOM.shelfLow + 0.03, sd, shelfMat, rx0, (ROOM.shelfLow + 2.06) / 2 - 0.015, sz, 0.8));
+  const ST = 0.032;
+  const UT = 0.026;
+  const tints = ['#ffffff', '#ecd8c8', '#fff0e2'];
+  const shelfParts: Parameters<typeof boards>[0] = [ROOM.shelfLow, ROOM.shelfHigh, 2.06].map((y, k) => {
+    const x0 = rx0 - UT / 2 - 0.022;
+    return { size: [rx1 - x0, ST, sd] as [number, number, number], pos: [(x0 + rx1) / 2, y - ST / 2, sz] as [number, number, number], tint: tints[k], seed: 11 + k * 5 };
+  });
+  const uy0 = ROOM.shelfLow - 0.09;
+  const uy1 = 2.06 - ST;
+  shelfParts.push({ size: [UT, uy1 - uy0, sd - 0.012], pos: [rx0, (uy0 + uy1) / 2, sz - 0.006], grain: 'y', tint: '#e6cfbc', seed: 31 });
+  const shelves = boards(shelfParts, 'shelves');
   g.add(shelves);
 
   // Desk lamp (warm practical light) by the window.
