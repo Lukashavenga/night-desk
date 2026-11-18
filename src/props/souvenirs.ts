@@ -4,6 +4,7 @@ import {
   MeshStandardMaterial, Object3D, PlaneGeometry, PointLight, Points, PointsMaterial, RepeatWrapping, SRGBColorSpace,
   Shape, SphereGeometry, TextureLoader, TorusGeometry, TubeGeometry, Vector3, type Material,
 } from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import clothUrl from '../../assets/textures/cloth.jpg';
 import { crtDims, type Slot } from '../scene/layout';
 import { ROOM } from '../scene/room';
@@ -19,6 +20,8 @@ import lichUrl from '../../assets/channels/lich.jpg';
 import knightCafeUrl from '../../assets/channels/knight.jpg';
 import { heroSlot } from '../scene/layout';
 import { NOTEBOOK_STAND, sketchbook } from './notebook';
+import { blob } from './contactShadows';
+import { sleepingCat } from './companions';
 import { buildShelfDressing } from './shelfDressing';
 
 const loader = new TextureLoader();
@@ -281,67 +284,308 @@ export function snowGlobe(): { group: Group; update(t: number): void } {
 import { goblin, luckyCat } from './miniatures';
 export { goblin, luckyCat };
 
+/** Sculpts a unit sphere into the duck's body: flat bottom, round chest, an upturned tail and wing bumps. */
+function duckBody(): BufferGeometry {
+  const geo = new SphereGeometry(1, 40, 28);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    let X = x * 1.28, Y = y * 0.82, Z = z * 0.98;
+    // Tail: the back top pulls up and out into a soft point.
+    const t = Math.max(0, -x - 0.35) / 0.65;
+    const up = Math.max(0, y + 0.2);
+    Y += t * t * 0.62 * up;
+    X -= t * t * 0.12 * up;
+    Z *= 1 - t * t * 0.35;
+    // Wing bumps on each side, a little behind the middle.
+    const w = Math.exp(-(((x + 0.15) / 0.38) ** 2) - (((y - 0.12) / 0.26) ** 2)) * Math.abs(z);
+    Z += Math.sign(z) * w * 0.07;
+    // Flat, slightly recessed base so it sits.
+    if (Y < -0.56) Y = -0.56 - (Y + 0.56) * 0.12;
+    p.setXYZ(i, X, Y, Z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Painted eye: white oval, black pupil and a glint, as a small decal texture. */
+let duckEyeTex: CanvasTexture | undefined;
+function duckEye(): CanvasTexture {
+  if (duckEyeTex) return duckEyeTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.ellipse(32, 32, 22, 28, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#111';
+  ctx.beginPath();
+  ctx.ellipse(36, 34, 13, 17, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(40, 27, 4, 0, Math.PI * 2);
+  ctx.fill();
+  duckEyeTex = new CanvasTexture(c);
+  duckEyeTex.colorSpace = SRGBColorSpace;
+  return duckEyeTex;
+}
+
 export function rubberDuck(): Group {
   const g = new Group();
-  const yellow = new MeshPhysicalMaterial({ color: '#ffd21f', roughness: 0.25, clearcoat: 1 });
-  const body = mesh(new SphereGeometry(0.026, 24, 16), yellow, 0, 0.022, 0);
-  body.scale.set(1.25, 0.85, 1);
+  // Soft PVC: satin, not glassy; a little grime settles in the lower creases (vertex colours).
+  const yellow = new MeshPhysicalMaterial({ color: '#ffcd24', roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.45, sheen: 0.3, sheenColor: '#fff0a0', vertexColors: true });
+  const tint = (geo: BufferGeometry, y0: number) => {
+    const p = geo.attributes.position;
+    const col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const k = 0.78 + 0.22 * Math.min(1, Math.max(0, (p.getY(i) + y0) / 0.6));
+      col.set([k, k * 0.98, k * 0.92], i * 3);
+    }
+    geo.setAttribute('color', new BufferAttribute(col, 3));
+    return geo;
+  };
+  const S = 0.024;
+  const body = mesh(tint(duckBody(), 0.56), yellow, 0, 0.56 * 0.82 * S + 0.0001, 0);
+  body.scale.setScalar(S);
   g.add(body);
-  const tail = mesh(new ConeGeometry(0.01, 0.02, 12), yellow, -0.03, 0.03, 0);
-  tail.rotation.z = 1.0;
-  g.add(tail);
-  g.add(mesh(new SphereGeometry(0.017, 20, 14), yellow, 0.016, 0.048, 0));
-  const beak = mesh(new SphereGeometry(0.008, 12, 8), new MeshPhysicalMaterial({ color: '#ff7a1a', roughness: 0.3, clearcoat: 1 }), 0.032, 0.045, 0);
-  beak.scale.set(1.3, 0.5, 1);
-  g.add(beak);
-  for (const s of [-1, 1]) g.add(mesh(new SphereGeometry(0.0025, 8, 6), new MeshStandardMaterial({ color: '#111' }), 0.026, 0.053, s * 0.009, false));
+  // Head: a sphere with fuller cheeks, sat forward on the chest.
+  const headGeo = new SphereGeometry(1, 32, 24);
+  {
+    const p = headGeo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const cheek = Math.max(0, x) * Math.max(0, -y + 0.3) * 0.12;
+      p.setXYZ(i, x * 1.02, y * 0.97, z * (1 + cheek));
+    }
+    headGeo.computeVertexNormals();
+  }
+  const HR = 0.0165;
+  const head = mesh(tint(headGeo, 1.5), yellow, 0.017, 0.0445, 0);
+  head.scale.setScalar(HR);
+  g.add(head);
+  // Beak: flattened, wide at the base, upper and lower halves with a smiling parting line.
+  const orange = new MeshPhysicalMaterial({ color: '#ff7a14', roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.4 });
+  for (const s of [1, -1]) {
+    const half = new SphereGeometry(1, 20, 10, 0, Math.PI * 2, s > 0 ? 0 : Math.PI / 2, Math.PI / 2);
+    const p = half.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      // Long in x, flat in y, the corners of the mouth curling up.
+      p.setXYZ(i, x * 1.15 + (x > 0 ? x * 0.4 : 0), y * (s > 0 ? 0.42 : 0.3) + Math.abs(z) * z * z * 0.25, z * 1.05);
+    }
+    half.computeVertexNormals();
+    const b = mesh(half, orange, 0.017 + HR * 0.82, 0.0425 - (s > 0 ? 0 : 0.0006), 0);
+    b.scale.setScalar(0.0082);
+    g.add(b);
+  }
+  // Painted eyes, conformed to the head as tiny curved patches.
+  const eyeMat = new MeshPhysicalMaterial({ map: duckEye(), transparent: true, roughness: 0.3, clearcoat: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  for (const s of [-1, 1]) {
+    // three's sphere: x = -cos(phi) sin(theta), so phi = PI faces the beak (+x).
+    const phiC = Math.PI - s * 0.95;
+    const thetaC = Math.PI / 2 - 0.36;
+    const eye = new Mesh(new SphereGeometry(HR * 1.025, 10, 10, phiC - 0.24, 0.48, thetaC - 0.3, 0.6), eyeMat);
+    eye.position.copy(head.position);
+    g.add(eye);
+  }
   g.name = 'rubber_duck';
   return g;
 }
+/** Shared plastics for the tapes and cases (built once, reused by every tape). */
+let tapeMats: { shell: MeshPhysicalMaterial; clear: MeshPhysicalMaterial; smoke: MeshPhysicalMaterial; screw: MeshStandardMaterial } | undefined;
+function cassetteMats() {
+  tapeMats ??= {
+    shell: new MeshPhysicalMaterial({ color: '#1b1b1f', roughness: 0.42, clearcoat: 0.25, clearcoatRoughness: 0.5 }),
+    clear: new MeshPhysicalMaterial({ color: '#e8eef0', roughness: 0.06, transparent: true, opacity: 0.16, clearcoat: 1, clearcoatRoughness: 0.08, specularIntensity: 0.8, depthWrite: false }),
+    smoke: new MeshPhysicalMaterial({ color: '#101014', roughness: 0.08, transparent: true, opacity: 0.3, clearcoat: 1, clearcoatRoughness: 0.1, depthWrite: false }),
+    screw: new MeshStandardMaterial({ color: '#a8a8a8', roughness: 0.35, metalness: 1 }),
+  };
+  return tapeMats;
+}
 
-function cassetteLabel(title: string, colors: [string, string]): CanvasTexture {
+/** The face of a C60: label sticker with a coloured band and a handwritten title, window cut-out left clear. */
+function cassetteFace(title: string, colors: [string, string], side: string): CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 160;
+  c.width = 512;
+  c.height = 326;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#1a1a1e';
-  ctx.fillRect(0, 0, 256, 160);
-  ctx.fillStyle = '#f2ead8';
-  ctx.fillRect(14, 12, 228, 96);
+  ctx.fillStyle = '#1b1b1f';
+  ctx.fillRect(0, 0, 512, 326);
+  // Moulded head-area trapezoid at the bottom, with its openings.
+  ctx.fillStyle = '#25252a';
+  ctx.beginPath();
+  ctx.moveTo(108, 326); ctx.lineTo(128, 262); ctx.lineTo(384, 262); ctx.lineTo(404, 326); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#121215';
+  for (const x of [168, 236, 276, 344]) ctx.fillRect(x - 6, 300, 12, 12);
+  // Label: cream with a slightly lifted edge shadow and a colour band.
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.fillRect(30, 26, 456, 222);
+  ctx.fillStyle = '#efe7d3';
+  ctx.fillRect(26, 22, 456, 222);
   ctx.fillStyle = colors[0];
-  ctx.fillRect(14, 12, 228, 22);
+  ctx.fillRect(26, 22, 456, 46);
   ctx.fillStyle = colors[1];
-  ctx.fillRect(14, 34, 228, 6);
-  ctx.fillStyle = '#22224a';
-  ctx.font = 'bold 26px "Segoe Print", "Comic Sans MS", cursive';
-  ctx.fillText(title, 26, 78);
-  ctx.fillStyle = '#0c0c10';
-  ctx.fillRect(70, 118, 116, 30);
-  for (const x of [96, 160]) {
-    ctx.fillStyle = '#e8e8ea';
-    ctx.beginPath();
-    ctx.arc(x, 133, 10, 0, Math.PI * 2);
-    ctx.fill();
+  ctx.fillRect(26, 68, 456, 10);
+  ctx.fillStyle = '#fff8e8';
+  ctx.font = 'bold 30px Georgia, serif';
+  ctx.fillText(side, 40, 57);
+  ctx.font = '600 16px Arial, sans-serif';
+  ctx.fillText('C60  •  TYPE I NORMAL', 300, 52);
+  // Ruled lines and the handwritten title.
+  ctx.strokeStyle = 'rgba(80,90,140,0.35)';
+  ctx.lineWidth = 1.5;
+  for (const y of [118, 150]) { ctx.beginPath(); ctx.moveTo(44, y); ctx.lineTo(464, y); ctx.stroke(); }
+  ctx.fillStyle = '#23245a';
+  ctx.font = 'bold 38px "Segoe Print", "Comic Sans MS", cursive';
+  ctx.save();
+  ctx.translate(52, 112);
+  ctx.rotate(-0.025);
+  ctx.fillText(title, 0, 0);
+  ctx.restore();
+  // Grime toward the handled edge.
+  const g = ctx.createLinearGradient(0, 22, 0, 244);
+  g.addColorStop(0, 'rgba(90,70,40,0)');
+  g.addColorStop(1, 'rgba(90,70,40,0.14)');
+  ctx.fillStyle = g;
+  ctx.fillRect(26, 22, 456, 222);
+  // Window: tape packs (unequal, it was stopped mid-side) and the two white hubs seen through smoked plastic.
+  ctx.fillStyle = '#060607';
+  ctx.fillRect(140, 168, 232, 64);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(140, 168, 232, 64);
+  ctx.clip();
+  const split = 0.3 + ((title.length * 37) % 40) / 100;
+  for (const [x, k] of [[196, split], [316, 1 - split]] as const) {
+    const r = 30 + 26 * k;
+    ctx.fillStyle = '#2c1a10';
+    ctx.beginPath(); ctx.arc(x, 200, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(120,80,50,0.25)';
+    for (let rr = 26; rr < r; rr += 4) { ctx.beginPath(); ctx.arc(x, 200, rr, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.fillStyle = '#ecebe4';
+    ctx.beginPath(); ctx.arc(x, 200, 22, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#060607';
+    ctx.beginPath(); ctx.arc(x, 200, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ecebe4';
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + k;
+      ctx.fillRect(x + Math.cos(a) * 11 - 2, 200 + Math.sin(a) * 11 - 2, 4, 4);
+    }
   }
+  ctx.restore();
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 8;
   return t;
+}
+
+/** Spine of the J-card insert, seen through the case's hinge edge. */
+function jCardSpine(title: string, colors: [string, string]): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 80;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#efe7d3';
+  ctx.fillRect(0, 0, 512, 80);
+  ctx.fillStyle = colors[0];
+  ctx.fillRect(0, 0, 70, 80);
+  ctx.fillStyle = colors[1];
+  ctx.fillRect(70, 0, 8, 80);
+  ctx.fillStyle = '#23245a';
+  ctx.font = 'bold 40px "Segoe Print", "Comic Sans MS", cursive';
+  ctx.fillText(title, 96, 56);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** A compact cassette (100 x 63.5 x 12 mm), lying flat, label up, centred at y = 0. */
+function cassette(title: string, colors: [string, string]): Group {
+  const g = new Group();
+  const M = cassetteMats();
+  const W = 0.1, D = 0.0635, T = 0.012;
+  const shell = new Mesh(new RoundedBoxGeometry(W, T, D, 2, 0.0012), M.shell);
+  shell.castShadow = shell.receiveShadow = true;
+  g.add(shell);
+  const face = new Mesh(new PlaneGeometry(W - 0.0016, D - 0.0016), new MeshStandardMaterial({ map: cassetteFace(title, colors, 'A'), roughness: 0.6 }));
+  face.rotation.x = -Math.PI / 2;
+  face.position.y = T / 2 + 0.00015;
+  g.add(face);
+  // Window: smoked plastic over the painted hubs and tape packs.
+  const winW = (W - 0.0016) * (232 / 512);
+  const winD = (D - 0.0016) * (64 / 326);
+  const winZ = -(D - 0.0016) / 2 + (D - 0.0016) * (200 / 326);
+  const win = new Mesh(new PlaneGeometry(winW, winD), M.smoke);
+  win.rotation.x = -Math.PI / 2;
+  win.position.set(0, T / 2 + 0.0003, winZ);
+  g.add(win);
+  for (const [sx, sz] of [[-0.045, -0.027], [0.045, -0.027], [-0.045, 0.027], [0.045, 0.027], [0, 0.026]]) {
+    const s = new Mesh(new CylinderGeometry(0.0013, 0.0013, 0.0004, 10), M.screw);
+    s.position.set(sx, T / 2 + 0.0002, sz);
+    g.add(s);
+  }
+  return g;
+}
+
+/** A Norelco case with its J-card and tape inside, hinge spine facing +z. */
+function cassetteCase(title: string, colors: [string, string]): Group {
+  const g = new Group();
+  const M = cassetteMats();
+  const W = 0.109, D = 0.069, T = 0.017;
+  const tape = cassette(title, colors);
+  tape.scale.setScalar(0.97);
+  tape.position.set(0, 0.0072, -0.002);
+  tape.rotation.y = Math.PI;
+  g.add(tape);
+  // J-card: printed spine just inside the hinge, the cover folded over the top under the lid.
+  const card = new MeshStandardMaterial({ map: jCardSpine(title, colors), roughness: 0.75 });
+  const spine = new Mesh(new PlaneGeometry(W - 0.004, T - 0.0026), card);
+  spine.position.set(0, T / 2, D / 2 - 0.0012);
+  const cover = new Mesh(new PlaneGeometry(W - 0.004, D - 0.004), new MeshStandardMaterial({ color: colors[0], roughness: 0.75 }));
+  cover.rotation.x = -Math.PI / 2;
+  cover.position.set(0, T - 0.0011, 0.0005);
+  const coverTitle = new Mesh(new PlaneGeometry(W * 0.8, D * 0.16), card);
+  coverTitle.rotation.x = -Math.PI / 2;
+  coverTitle.position.set(0, T - 0.001, -D * 0.22);
+  g.add(spine, cover, coverTitle);
+  const box = new Mesh(new RoundedBoxGeometry(W, T, D, 2, 0.0012), M.clear);
+  box.position.y = T / 2;
+  box.renderOrder = 2;
+  g.add(box);
+  for (const x of [-W / 2 + 0.006, W / 2 - 0.006]) {
+    const k = new Mesh(new CylinderGeometry(0.0022, 0.0022, 0.008, 10).rotateZ(Math.PI / 2), M.clear);
+    k.position.set(x, T - 0.002, D / 2 - 0.001);
+    g.add(k);
+  }
+  // Invisible shadow caster for the see-through case.
+  const occ = new Mesh(new BoxGeometry(W - 0.004, T - 0.002, D - 0.004), new MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  occ.position.y = T / 2;
+  occ.castShadow = true;
+  g.add(occ);
+  return g;
 }
 
 export function cassettes(): Group {
   const g = new Group();
-  const labels: [string, [string, string]][] = [['raid mix', ['#c8202a', '#e0b040']], ['synth nights', ['#7a3fc0', '#43c0ff']], ['sunday 86', ['#2a8a5a', '#f2c84a']]];
-  labels.forEach(([title, colors], i) => {
-    const t = cassetteLabel(title, colors);
-    const top = new MeshStandardMaterial({ map: t, roughness: 0.5 });
-    const side = new MeshPhysicalMaterial({ color: '#202024', roughness: 0.2, clearcoat: 1 });
-    const box = new Mesh(new BoxGeometry(0.105, 0.017, 0.068), [side, side, top, side, side, side]);
-    box.position.set((i - 1) * 0.004, 0.0085 + i * 0.0175, (i % 2) * 0.004);
-    box.rotation.y = (i - 1) * 0.12;
-    box.castShadow = true;
-    box.receiveShadow = true;
-    g.add(box);
+  const labels: [string, [string, string]][] = [['raid mix', ['#a8202a', '#e0b040']], ['synth nights', ['#5a2f9a', '#43c0ff']], ['sunday 86', ['#2a7a52', '#f2c84a']]];
+  // Two cases stacked a little askew; the third tape is out of its case, lying on top.
+  const T = 0.017;
+  labels.slice(0, 2).forEach(([title, colors], i) => {
+    const c = cassetteCase(title, colors);
+    c.position.set(i * 0.003, i * T, i * -0.002);
+    c.rotation.y = (i - 0.5) * 0.09;
+    g.add(c);
   });
+  const [title, colors] = labels[2];
+  const loose = cassette(title, colors);
+  loose.position.set(-0.006, 2 * T + 0.006, 0.004);
+  loose.rotation.y = 0.16;
+  g.add(loose);
+  // Labels, J-cards and screws take shadows from the tape above them and from the neighbours.
+  g.traverse((o) => { if ((o as Mesh).isMesh && !((o as Mesh).material as Material).transparent) o.receiveShadow = true; });
   g.name = 'cassettes';
   return g;
 }
@@ -467,7 +711,7 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   const books = bookStack();
   books.position.set(-1.3, deskY, 0.42);
   books.rotation.y = 0.35;
-  books.scale.setScalar(0.85);
+  books.scale.setScalar(0.9);
   group.add(books);
 
   const chair = chairWithBlanket();
@@ -510,7 +754,7 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   group.add(gob);
 
   const duck = rubberDuck();
-  duck.position.set(0.47, deskY, 0.12);
+  duck.position.set(0.49, deskY, 0.105); // just off the pad's back corner
   duck.rotation.y = -2.2;
   group.add(duck);
 
@@ -520,9 +764,19 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   group.add(tapes);
 
   const m = mouse();
-  m.position.set(0.36, deskY + 0.002, 0.3);
+  m.position.set(0.36, deskY + 0.0032, 0.3); // on the 3 mm desk pad
   m.rotation.y = 0.1;
   group.add(m);
+
+  // A white cat asleep on the free front-right corner of the desk, curled toward the room.
+  const kitty = sleepingCat();
+  kitty.group.position.set(1.17, deskY, 0.41);
+  kitty.group.rotation.y = 0.5;
+  kitty.group.scale.setScalar(1.3);
+  const kittyShadow = blob(0.3, 0.24, 0.6);
+  kittyShadow.position.y = 0.0015;
+  kitty.group.add(kittyShadow);
+  group.add(kitty.group);
 
   const phones = headphonesOnStand();
   phones.position.set(1.12, deskY, 0.16);
@@ -535,6 +789,7 @@ export function buildSetDressing(fx: FloatText): SetDressing {
       lamp.update(t);
       globe.update(t);
       cat.update(t);
+      kitty.update(t);
     },
     clickables: [{ objects: [cat.group], onClick: (now) => cat.click(now) }],
     dressCrt(build, _slot, index) {
@@ -579,28 +834,125 @@ export function vhsStack(): Group {
   return g;
 }
 
-/** A stack of thick old books (foreground clutter). */
+/** Greyscale leather: mottled hide, pore grain and lighter scuffs (tinted per book by the material colour). */
+let leatherTex: CanvasTexture | undefined;
+function leatherTexture(): CanvasTexture {
+  if (leatherTex) return leatherTex;
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgb(200,200,200)';
+  ctx.fillRect(0, 0, S, S);
+  const r = rng(77);
+  for (let i = 0; i < 260; i++) {
+    const x = r() * S, y = r() * S, rad = 4 + r() * 22;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    const l = r() > 0.55 ? 255 : 120;
+    g.addColorStop(0, `rgba(${l},${l},${l},0.18)`);
+    g.addColorStop(1, `rgba(${l},${l},${l},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  for (let i = 0; i < 5000; i++) {
+    ctx.fillStyle = `rgba(${r() > 0.5 ? '255,255,255' : '40,40,40'},${0.06 + r() * 0.08})`;
+    ctx.fillRect(r() * S, r() * S, 1, 1);
+  }
+  // Scuffs: short pale strokes where the leather has rubbed.
+  for (let i = 0; i < 40; i++) {
+    ctx.strokeStyle = `rgba(255,250,240,${0.12 + r() * 0.15})`;
+    ctx.lineWidth = 0.6 + r() * 1.4;
+    const x = r() * S, y = r() * S, a = r() * Math.PI;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(a) * (4 + r() * 14), y + Math.sin(a) * (4 + r() * 14));
+    ctx.stroke();
+  }
+  leatherTex = new CanvasTexture(c);
+  leatherTex.colorSpace = SRGBColorSpace;
+  leatherTex.wrapS = leatherTex.wrapT = RepeatWrapping;
+  leatherTex.repeat.set(2, 2);
+  return leatherTex;
+}
+
+/** Page block edges: fine sheet lines, foxed toward the corners. */
+function pageBlockTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#d9cba8';
+  ctx.fillRect(0, 0, 64, 256);
+  const r = rng(13);
+  for (let y = 0; y < 256; y += 2) {
+    ctx.fillStyle = `rgba(${r() > 0.8 ? '250,240,215' : '110,85,50'},${0.08 + r() * 0.14})`;
+    ctx.fillRect(0, y, 64, 1);
+  }
+  const g = ctx.createLinearGradient(0, 0, 64, 0);
+  g.addColorStop(0, 'rgba(120,80,30,0.3)');
+  g.addColorStop(0.2, 'rgba(120,80,30,0)');
+  g.addColorStop(0.8, 'rgba(120,80,30,0)');
+  g.addColorStop(1, 'rgba(120,80,30,0.3)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 256);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
+
+/**
+ * Three old leather-bound books lying in a stack, spines toward the room: boards overhanging the page block,
+ * rounded spines with raised bands and gilt fillets either side, foxed page edges.
+ */
 export function bookStack(): Group {
   const g = new Group();
-  const cols = ['#3a2416', '#5a1a1a', '#1f2f3a', '#3e3018'];
+  const lt = leatherTexture();
+  const pages = new MeshStandardMaterial({ map: pageBlockTexture(), roughness: 0.9 });
+  const gilt = new MeshPhysicalMaterial({ color: '#d9a948', metalness: 1, roughness: 0.38 });
+  const books: { L: number; D: number; h: number; color: string }[] = [
+    { L: 0.25, D: 0.18, h: 0.05, color: '#6a2a1c' },
+    { L: 0.23, D: 0.165, h: 0.042, color: '#2e4030' },
+    { L: 0.205, D: 0.15, h: 0.036, color: '#4a3020' },
+  ];
   let y = 0;
-  cols.forEach((c, i) => {
-    const w = 0.24 - i * 0.02;
-    const h = 0.045 + (i % 2) * 0.012;
-    const leather = new MeshPhysicalMaterial({ color: c, roughness: 0.55, clearcoat: 0.25 });
-    const pages = new MeshStandardMaterial({ color: '#a89c84', roughness: 0.9 });
-    const b = new Mesh(new BoxGeometry(w, h, 0.17), [leather, pages, leather, leather, pages, leather]);
-    b.position.set((i % 2 ? 0.012 : -0.01), y + h / 2, 0);
-    b.rotation.y = (i - 1.5) * 0.12;
-    b.castShadow = true;
-    b.receiveShadow = true;
+  books.forEach(({ L, D, h, color }, i) => {
+    const leather = new MeshPhysicalMaterial({
+      color, map: lt, bumpMap: lt, bumpScale: 0.6, roughness: 0.58, clearcoat: 0.18, clearcoatRoughness: 0.5, sheen: 0.25, sheenColor: '#c8a080',
+    });
+    const b = new Group();
+    const ct = 0.0035; // board thickness
+    const ov = 0.004; // board overhang
+    const sp = 0.006; // spine depth beyond the boards
+    for (const s of [-1, 1]) {
+      const board = mesh(new RoundedBoxGeometry(L, ct, D, 2, 0.0012), leather, 0, h / 2 + s * (h / 2 - ct / 2), 0);
+      b.add(board);
+    }
+    const block = mesh(new BoxGeometry(L - 2 * ov, h - 2 * ct + 0.0004, D - ov - 0.002), pages, 0, h / 2, -ov / 2 - 0.001);
+    b.add(block);
+    // Rounded spine: a shallow half-cylinder along x on the +z side.
+    const spineGeo = (rad: number, len: number) => {
+      const geo = new CylinderGeometry(rad, rad, len, 20, 1, true, -Math.PI / 2, Math.PI);
+      geo.rotateZ(Math.PI / 2); // axis along x, the half-round bulging toward +z
+      geo.scale(1, 1, sp / rad);
+      return geo;
+    };
+    const spine = mesh(spineGeo(h / 2, L), leather, 0, h / 2, D / 2 - 0.0005);
+    b.add(spine);
+    for (const fx of [-0.32, -0.1, 0.12, 0.34]) {
+      const x = fx * L;
+      b.add(mesh(spineGeo(h / 2 + 0.0012, 0.005), leather, x, h / 2, D / 2 - 0.0005));
+      for (const dx of [-0.0045, 0.0045]) b.add(mesh(spineGeo(h / 2 + 0.0006, 0.0011), gilt, x + dx, h / 2, D / 2 - 0.0004, false));
+    }
+    // Gilt title panel between the first two bands.
+    b.add(mesh(spineGeo(h / 2 + 0.0003, 0.03), gilt, -0.21 * L, h / 2, D / 2 - 0.0003, false));
+    b.position.set(i % 2 ? 0.01 : -0.006, y, i * 0.004);
+    b.rotation.y = [0.0, -0.09, 0.07][i];
     g.add(b);
-    const band = new Mesh(new BoxGeometry(0.006, h + 0.002, 0.171), new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.3 }));
-    band.position.set(b.position.x - w * 0.36, b.position.y, 0);
-    band.rotation.y = b.rotation.y;
-    g.add(band);
     y += h;
   });
+  const shadow = blob(0.32, 0.26, 0.55);
+  shadow.position.y = 0.0015;
+  g.add(shadow);
   g.name = 'book_stack';
   return g;
 }

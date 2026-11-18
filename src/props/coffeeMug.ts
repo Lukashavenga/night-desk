@@ -373,7 +373,7 @@ function steamTexture(seed: number): CanvasTexture {
       pts.push([x, y]);
     }
     // Soft halo, then the fine thread on top.
-    for (const [blur, width, alpha] of [[6, 7, 0.22], [2, 2.2, 0.5]] as const) {
+    for (const [blur, width, alpha] of [[10, 16, 0.2], [5, 6, 0.26], [2, 2.2, 0.5]] as const) {
       ctx.filter = `blur(${blur}px)`;
       ctx.strokeStyle = `rgba(255,255,255,${alpha * (0.7 + r() * 0.3)})`;
       ctx.lineWidth = width * (0.8 + r() * 0.5);
@@ -395,6 +395,65 @@ function steamTexture(seed: number): CanvasTexture {
   return new CanvasTexture(c);
 }
 
+/**
+ * Glaze surface in lathe UVs (u around from the +z side, v up the profile): G = roughness, used for both the
+ * base and the clearcoat. Mostly glassy, with greasy fingerprint smudges either side of the handle (u ~ 0.25)
+ * and a lip mark opposite it; the bump channel is a faint orange-peel ripple.
+ */
+function glazeSurface(): { surf: CanvasTexture; bump: CanvasTexture } {
+  const [c, ctx] = canvas(512, 256);
+  ctx.fillStyle = 'rgb(0,40,0)';
+  ctx.fillRect(0, 0, 512, 256);
+  const r = rng(23);
+  const print = (u: number, v: number, s: number, a: number) => {
+    const x = u * 512;
+    const y = (1 - v) * 256;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a);
+    // Whorl ridges: concentric rough ellipses, faded toward the edge of the print.
+    // A soft greasy smudge with broken ridge fragments: reads as a print in the highlight, not a target.
+    const sm = ctx.createRadialGradient(0, 0, 0, 0, 0, 14 * s);
+    sm.addColorStop(0, 'rgba(0,95,0,0.55)');
+    sm.addColorStop(1, 'rgba(0,95,0,0)');
+    ctx.fillStyle = sm;
+    ctx.fillRect(-16 * s, -20 * s, 32 * s, 40 * s);
+    ctx.lineWidth = 0.8;
+    for (let k = 2; k <= 9; k++) {
+      ctx.strokeStyle = `rgba(0,${120 - k * 6},0,${0.22 - k * 0.018})`;
+      for (let seg = 0; seg < 5; seg++) {
+        const a0 = r() * Math.PI * 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, k * 1.3 * s, k * 1.8 * s, 0, a0, a0 + 0.5 + r() * 0.8);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  };
+  // Fingers wrap the body beside the handle; the thumb sits high on the other side.
+  for (const [u, v, s, a] of [[0.97, 0.5, 1.4, 0.2], [0.03, 0.36, 1.2, -0.1], [0.15, 0.55, 1.4, 0.3], [0.13, 0.4, 1.3, 0.2], [0.34, 0.6, 1.3, -0.3], [0.37, 0.45, 1.5, -0.4], [0.31, 0.78, 1.0, 0.1]]) print(u, v, s, a);
+  // Lip mark where it's drunk from, opposite the handle.
+  const lip = ctx.createRadialGradient(0.75 * 512, 0.03 * 256, 0, 0.75 * 512, 0.03 * 256, 40);
+  lip.addColorStop(0, 'rgba(0,140,0,0.6)');
+  lip.addColorStop(1, 'rgba(0,140,0,0)');
+  ctx.fillStyle = lip;
+  ctx.fillRect(0, 0, 512, 40);
+  const [b, bctx] = canvas(512, 256);
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 2600; i++) {
+    const x = r() * 512;
+    const y = r() * 256;
+    const g = bctx.createRadialGradient(x, y, 0, x, y, 3 + r() * 4);
+    const l = r() > 0.5 ? 255 : 0;
+    g.addColorStop(0, `rgba(${l},${l},${l},0.08)`);
+    g.addColorStop(1, `rgba(${l},${l},${l},0)`);
+    bctx.fillStyle = g;
+    bctx.fillRect(x - 8, y - 8, 16, 16);
+  }
+  return { surf: toTexture(c, false), bump: toTexture(b, false) };
+}
+
 /** Dark-glazed stoneware mug with coffee and rising steam. */
 export function mugWithSteam(particles: number): { group: Group; update(t: number, dt: number): void } {
   const g = new Group();
@@ -403,8 +462,10 @@ export function mugWithSteam(particles: number): { group: Group; update(t: numbe
   // Materials. Glaze textures are grey speckle; vertex colours carry the glaze colour so it can
   // break to rust at the rim and pool darker toward the glaze edge.
   const speck = speckle('#c4c4c4', [['#ffffff', 700, 1.0], ['#e8d2b0', 160, 1.6], ['#505050', 260, 0.9]], 7);
+  const gs = glazeSurface();
   const glaze = new MeshPhysicalMaterial({
-    map: speck, vertexColors: true, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.06, specularIntensity: 0.6,
+    map: speck, vertexColors: true, roughness: 1.4, roughnessMap: gs.surf, clearcoat: 1, clearcoatRoughness: 0.85, clearcoatRoughnessMap: gs.surf,
+    bumpMap: gs.bump, bumpScale: 0.6, specularIntensity: 0.6,
   });
   const liner = new MeshPhysicalMaterial({
     map: speckle('#ebe0c8', [['#8a6a48', 260, 0.9], ['#c9b79a', 200, 1.6]], 3),
@@ -503,7 +564,9 @@ export function mugWithSteam(particles: number): { group: Group; update(t: numbe
   for (let i = 0; i < duv.count; i++) duv.setY(i, 1 - duv.getY(i));
   g.add(drip);
 
-  // --- Steam: soft curling wisps that rise ~12 cm and fade out.
+  // --- Steam: soft curling wisps that rise ~14 cm and fade out.
+  const steamWarm = new Color('#fff0e0');
+  const steamCool = new Color('#d6f2ff');
   const texes = [steamTexture(3), steamTexture(17), steamTexture(29), steamTexture(41)];
   const n = Math.max(5, Math.round(14 * particles));
   const puffs: { s: Sprite; age: number; life: number; seed: number; x: number; z: number }[] = [];
@@ -535,13 +598,16 @@ export function mugWithSteam(particles: number): { group: Group; update(t: numbe
         p.age += dt;
         if (p.age > p.life) respawn(p);
         const k = p.age / p.life;
-        const rise = 0.07 * k + 0.04 * k * k; // slows as it cools, ~11 cm total
+        const rise = 0.09 * k + 0.05 * k * k; // slows as it cools, ~14 cm total
         const sway = Math.sin(t * 0.9 + p.seed + k * 4) * 0.012 * k;
         p.s.position.set(p.x * (1 - k * 0.4) + sway, COFFEE_Y + 0.001 + rise, p.z + Math.cos(t * 0.7 + p.seed) * 0.007 * k);
-        const w = 0.014 + k * 0.034;
+        const w = 0.016 + k * 0.042;
         p.s.scale.set(w, w * 3, 1);
         const mat = p.s.material as SpriteMaterial;
-        mat.opacity = smooth(0, 0.18, k) * Math.pow(1 - k, 1.4) * 0.14;
+        // Visible from the hero view but still thin; warm off the coffee and the lamp low down, picking up the
+        // cool CRT glow behind it as it rises.
+        mat.opacity = smooth(0, 0.18, k) * Math.pow(1 - k, 1.3) * 0.34;
+        mat.color.copy(steamWarm).lerp(steamCool, smooth(0.15, 0.75, k));
         mat.rotation = Math.sin(p.seed + k * 2) * 0.35;
       }
     },
