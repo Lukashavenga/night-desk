@@ -216,9 +216,15 @@ function velvetMaterial(): Velvet {
         float lining = max(min(vFab.x, 1.0), gl_FrontFacing ? 0.0 : 1.0);
         vec3 fabCol = vFab.x > 1.0 ? mix(uLining, uGold, vFab.x - 1.0) : mix(uFace, uLining, lining);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8), lining * 0.7);
-        diffuseColor.rgb *= fabCol * (vFab.z * 1.25);`)
+        diffuseColor.rgb *= fabCol * (vFab.z * 1.25);
+        // Gold silk (tassel, cord, piping): hundreds of fine plied threads, not a smooth casting. Two beat
+        // frequencies so the strands don't read as a regular comb; the gaps between threads fall dark.
+        float gold = clamp(vFab.x - 1.0, 0.0, 1.0);
+        float thr = 0.5 + 0.5 * sin(vMapUv.x * 560.0 + sin(vMapUv.x * 61.0) * 2.0);
+        diffuseColor.rgb *= mix(1.0, 0.55 + 0.6 * thr * thr, gold);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.42, lining);`)
+        roughnessFactor = mix(roughnessFactor, 0.42, lining);
+        roughnessFactor = mix(roughnessFactor, 0.62, clamp(vFab.x - 1.0, 0.0, 1.0));`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = normalize(mix(normal, nonPerturbedNormal, lining * 0.75));`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -238,7 +244,7 @@ function velvetMaterial(): Velvet {
           totalEmissiveRadiance += uBack * vFab.y * (0.3 + 0.7 * rim) * mix(1.0, 0.5, lining);
         }`);
   };
-  mat.customProgramCacheKey = () => 'nd-velvet-2';
+  mat.customProgramCacheKey = () => 'nd-velvet-3';
   return { mat, back };
 }
 

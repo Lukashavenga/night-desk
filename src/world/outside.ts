@@ -31,6 +31,17 @@ function windowMoon(real: Vector3, out: Vector3): Vector3 {
   return out.set(Math.sin(b) * Math.cos(a), Math.sin(a), -Math.cos(b) * Math.cos(a));
 }
 
+/**
+ * Where the low sun disc is drawn: its real bearing (clamped into the hero window, -27..-12 deg), lifted to sit
+ * just clear of the roofline (~6 deg), which it reaches as it sets. Like the moon, it is placed for the frame; the
+ * light itself still comes from the real direction.
+ */
+function windowSun(real: Vector3, altDeg: number, out: Vector3): Vector3 {
+  const alt = MathUtils.degToRad(6.6 + MathUtils.clamp(altDeg, -1, 10) * 0.45);
+  const b = MathUtils.degToRad(MathUtils.clamp(MathUtils.radToDeg(Math.atan2(real.x, -real.z)), -27, -12));
+  return out.set(Math.sin(b) * Math.cos(alt), Math.sin(alt), -Math.cos(b) * Math.cos(alt));
+}
+
 /** Everything outside the window: sky dome, Amsterdam skyline, river with reflections, rain. */
 export function buildOutside(scene: Scene, opts: { reflectionSize: { width: number; height: number }; reflectEvery: number }) {
   const dome = new Mesh(
@@ -83,7 +94,7 @@ export function buildOutside(scene: Scene, opts: { reflectionSize: { width: numb
   let fog = pinned?.fog ?? 0;
   let rainAmt = pinned?.rain ?? 0;
   let lastT: number | undefined;
-  const extras: SkyExtras = { moonDir: new Vector3(), moonShow: 0, moonLit: 0, fog: 0, rain: 0, mist: 0.3 };
+  const extras: SkyExtras = { moonDir: new Vector3(), moonShow: 0, moonLit: 0, fog: 0, rain: 0, mist: 0.3, sunDiscDir: new Vector3(), sunDiscShow: 0 };
 
   return {
     /** Live weather kind (Open-Meteo); ignored while `?weather=` pins the look. */
@@ -106,6 +117,10 @@ export function buildOutside(scene: Scene, opts: { reflectionSize: { width: numb
       windowMoon(sky.moonDir, extras.moonDir);
       extras.moonShow = up * MathUtils.smoothstep(-sky.sunAltDeg, 0, 8) * (1 - sky.cloud * 0.55) * (1 - fog * 0.6);
       extras.moonLit = up * Math.pow(sky.moonFraction, 0.7) * (1 - sky.cloud * 0.5) * (1 - fog * 0.4) * MathUtils.smoothstep(-sky.sunAltDeg, -2, 6);
+      // Sun disc from the golden hour until it has set, dimmed by cloud cover and weather.
+      windowSun(sky.sunDir, sky.sunAltDeg, extras.sunDiscDir!);
+      extras.sunDiscShow = MathUtils.smoothstep(-sky.sunAltDeg, -11, -7) * MathUtils.smoothstep(sky.sunAltDeg, -1.2, 0.6)
+        * (1 - MathUtils.smoothstep(sky.cloud, 0.55, 0.9)) * (1 - fog * 0.9) * (1 - rainAmt * 0.9);
       extras.fog = fog;
       extras.rain = rainAmt;
       // Canal mist: a little by day, more at dusk and night, lots in damp weather.
@@ -113,7 +128,10 @@ export function buildOutside(scene: Scene, opts: { reflectionSize: { width: numb
       updateSkyUniforms(sky, t, extras);
 
       const sunI = sky.sunIntensity * (1 - sky.cloud * 0.7) * (1 - fog * 0.5);
-      city.update(t, sky.cityLights, sunI, sky.ambient);
+      // Dusk switch: street lamps, bridge bulbs and the first windows come on from ~6 deg (about 35 min before
+      // sunset in November) and are fully on by ~2 deg.
+      const dusk = MathUtils.smoothstep(-sky.sunAltDeg, -6, -2);
+      city.update(t, sky.cityLights, sunI, sky.ambient, dusk);
       water.mesh.material.uniforms.uCityLights.value = sky.cityLights;
       rain.update(rainAmt);
       water.update(renderer, scene, camera);

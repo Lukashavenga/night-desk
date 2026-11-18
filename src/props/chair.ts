@@ -1,10 +1,12 @@
 import {
-  BufferAttribute, BufferGeometry, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, ClampToEdgeWrapping, Color, CylinderGeometry,
-  DoubleSide, FrontSide, Group, Matrix4, Mesh, MeshPhysicalMaterial, NoColorSpace, PlaneGeometry, Quaternion, RepeatWrapping,
-  SphereGeometry, SRGBColorSpace, TubeGeometry, Vector2, Vector3,
+  BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, ClampToEdgeWrapping, Color, CylinderGeometry,
+  DoubleSide, FrontSide, Group, LatheGeometry, Matrix4, Mesh, MeshPhysicalMaterial, NoColorSpace, PlaneGeometry, Quaternion, RepeatWrapping,
+  RingGeometry, SphereGeometry, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { tuftedLeatherBack } from './companions';
+import { blob } from './contactShadows';
 
 /*
  * Foreground leather chair with a chunky hand-knitted cable throw tossed over its back.
@@ -644,6 +646,110 @@ const withColour = (g: BufferGeometry, c: Color) => {
   return g;
 };
 
+/**
+ * The rest of the club chair around the tufted back (whose cushion faces +z, the seat side; local y = 0 is the
+ * back's foot, 0.38 m off the floor): a seat cushion on a leather-covered base, scroll arms rolled outward with
+ * pleated fronts and piping, and turned walnut bun feet down to the floor. Leather parts are one merged mesh.
+ */
+function clubChairBody(w: number, leather: MeshPhysicalMaterial): Group {
+  const g = new Group();
+  g.name = 'chair_body';
+  const FLOOR = -0.38;
+  const parts: BufferGeometry[] = [];
+  const at = (geo: BufferGeometry, x: number, y: number, z: number) => parts.push((geo.index ? geo.toNonIndexed() : geo).translate(x, y, z));
+  const armW = 0.11;
+  const outerX = w / 2 + armW;
+  const zBack = -0.07;
+  const zFront = 0.5;
+  // Plinth: the leather-wrapped base box under seat and arms, its top hidden by the cushion.
+  at(new RoundedBoxGeometry(2 * outerX, 0.24, zFront - zBack, 4, 0.025), 0, FLOOR + 0.07 + 0.12, (zBack + zFront) / 2);
+  // Seat cushion, crowned a little.
+  const seat = new RoundedBoxGeometry(w - 0.004, 0.11, zFront - 0.035, 5, 0.04);
+  const sp = seat.attributes.position;
+  for (let i = 0; i < sp.count; i++) {
+    if (sp.getY(i) > 0) sp.setY(i, sp.getY(i) + 0.012 * (1 - (sp.getX(i) / (w / 2)) ** 2) * (1 - ((sp.getZ(i) / ((zFront - 0.035) / 2)) ** 2)));
+  }
+  seat.computeVertexNormals();
+  at(seat, 0, FLOOR + 0.31 + 0.055, (0.035 + zFront) / 2);
+  // Deck behind the cushion, under the back.
+  at(new RoundedBoxGeometry(w, 0.1, 0.1, 3, 0.02), 0, FLOOR + 0.31 + 0.04, -0.015);
+  const armTop = 0.29;
+  const rollR = 0.058;
+  for (const s of [-1, 1]) {
+    const xc = s * (w / 2 + armW / 2);
+    // Arm panel from the plinth up to the roll.
+    const panelH = armTop - (FLOOR + 0.31);
+    at(new RoundedBoxGeometry(armW - 0.01, panelH, zFront - zBack - 0.02, 4, 0.02), xc, FLOOR + 0.31 + panelH / 2, (zBack + zFront) / 2 - 0.01);
+    // The roll, swelling outward over the panel.
+    const roll = new CylinderGeometry(rollR, rollR, zFront - zBack - 0.02, 28, 1, true).rotateX(Math.PI / 2);
+    at(roll, xc + s * 0.012, armTop, (zBack + zFront) / 2 - 0.01);
+    // Pleated scroll faces at both ends of the roll, pulled into a button at the centre.
+    for (const e of [-1, 1]) {
+      const face = new RingGeometry(0.003, rollR, 32, 6);
+      const fp = face.attributes.position;
+      for (let i = 0; i < fp.count; i++) {
+        const fx = fp.getX(i);
+        const fy = fp.getY(i);
+        const rr = Math.hypot(fx, fy) / rollR;
+        const a = Math.atan2(fy, fx);
+        fp.setZ(i, 0.012 * Math.sin(rr * Math.PI * 0.5) + 0.004 * Math.abs(Math.sin(a * 7)) * rr * (1 - rr * 0.6));
+      }
+      face.computeVertexNormals();
+      if (e < 0) face.rotateY(Math.PI);
+      at(face, xc + s * 0.012, armTop, e > 0 ? zFront - 0.02 : zBack);
+      // Piping welt round the scroll.
+      at(new TorusGeometry(rollR, 0.0045, 6, 40), xc + s * 0.012, armTop, e > 0 ? zFront - 0.02 : zBack);
+    }
+  }
+  const bodyGeo = mergeGeometries(parts.map((p) => {
+    for (const k of Object.keys(p.attributes)) if (!['position', 'normal', 'uv'].includes(k)) p.deleteAttribute(k);
+    return p;
+  }), false)!;
+  // Box-project the hide so the crackle keeps one scale (~0.35 m per tile) on every panel, instead of one whole
+  // texture stretched over each face of each part.
+  {
+    const pos = bodyGeo.attributes.position;
+    const nrm = bodyGeo.attributes.normal;
+    const uvA = bodyGeo.attributes.uv;
+    const T = 1 / 0.35;
+    for (let i = 0; i < pos.count; i++) {
+      const ax = Math.abs(nrm.getX(i));
+      const ay = Math.abs(nrm.getY(i));
+      const az = Math.abs(nrm.getZ(i));
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      if (ax >= ay && ax >= az) uvA.setXY(i, z * T + 0.31, y * T);
+      else if (ay >= az) uvA.setXY(i, x * T + 0.57, z * T);
+      else uvA.setXY(i, x * T, y * T + 0.13);
+    }
+  }
+  const body = new Mesh(bodyGeo, leather);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
+  // Turned walnut bun feet.
+  const footMat = new MeshPhysicalMaterial({ color: '#2e180c', roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.4 });
+  const footGeo = new LatheGeometry([[0, 0], [0.024, 0], [0.032, 0.012], [0.034, 0.03], [0.028, 0.05], [0.022, 0.058], [0.026, 0.07], [0, 0.07]].map(([x, y]) => new Vector2(x, y)), 18);
+  for (const x of [-outerX + 0.05, outerX - 0.05]) {
+    for (const z of [zBack + 0.05, zFront - 0.05]) {
+      const f = new Mesh(footGeo, footMat);
+      f.position.set(x, FLOOR, z);
+      f.castShadow = true;
+      g.add(f);
+    }
+  }
+  // Contact shadow on the floorboards: a wide soft penumbra and a darker core under the plinth, where the 7 cm gap
+  // above the floor sees almost no light.
+  const zMid = (zBack + zFront) / 2;
+  for (const [sw, sd, op] of [[2 * outerX * 1.45, (zFront - zBack) * 1.5, 0.45], [2 * outerX * 1.05, (zFront - zBack) * 1.08, 0.6]] as const) {
+    const b = blob(sw, sd, op);
+    b.position.set(0, FLOOR + 0.0015, zMid);
+    g.add(b);
+  }
+  return g;
+}
+
 export function chairWithBlanket(): Group {
   const g = new Group();
   const w = CH_W;
@@ -651,14 +757,17 @@ export function chairWithBlanket(): Group {
   const d = 0.12;
   const back = tuftedLeatherBack(w, h, d);
   g.add(back.group);
-  // Rolled arm sweeping forward on the near side.
-  const arm = new Mesh(new CapsuleGeometry(0.05, 0.36, 8, 20).rotateX(Math.PI / 2), back.leather);
-  arm.position.set(-w / 2 - 0.01, h * 0.5, -0.16);
-  arm.castShadow = true;
-  g.add(arm);
-  const armFace = new Mesh(new CylinderGeometry(0.052, 0.052, 0.012, 24).rotateX(Math.PI / 2), new MeshPhysicalMaterial({ color: '#2a160e', roughness: 0.5, clearcoat: 0.6 }));
-  armFace.position.set(-w / 2 - 0.01, h * 0.5, 0.04);
-  g.add(armFace);
+  // Old hide: a dry, waxed finish rather than a lacquer. A strong clearcoat on the big curved arms read as plastic.
+  back.leather.clearcoat = 0.22;
+  back.leather.clearcoatRoughness = 0.55;
+  back.leather.sheen = 0.5;
+  // Grain relief from the crackle itself: hairline cracks sink, the pebbled hide catches the lamp in tiny points
+  // rather than one smooth plastic sweep.
+  back.leather.bumpMap = back.leather.map;
+  back.leather.bumpScale = 2.5;
+  // The crackle's roughness map runs ~0.35-0.6: wet-look. Scaled up, worn hide sits at ~0.55-0.95.
+  back.leather.roughness = 1.6;
+  g.add(clubChairBody(w, back.leather));
 
   // ---- Drape -------------------------------------------------------------------------------------------------
   // The throw is a strip following the chair's profile (front drop, over the top roll, back drop), shifted so it
