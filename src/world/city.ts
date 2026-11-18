@@ -349,9 +349,9 @@ export function buildCity(): City {
         warm = mix(warm, vec3(0.45, 0.62, 1.0) * (0.75 + 0.25 * sin(uSkyTime * 6.0 + win * 90.0)), tv);
         col = mix(col, col * 0.25, on) + warm * on * (0.36 + 0.34 * fract(win * 31.0));
 
-        // Light aerial perspective: Amsterdam is flat and close; only far landmarks soften.
-        float fog = 1.0 - exp(-dist * 0.0015);
-        col = mix(col, skyGradient(normalize(vec3(Vn.x, max(Vn.y, 0.01), Vn.z))) * 0.9, fog * (1.0 - on * 0.7));
+        // Aerial haze, canal mist and sunbeams; lit windows punch through.
+        vec4 at = atmos(vWorld);
+        col = mix(col, at.rgb, (1.0 - at.a) * (1.0 - on * 0.6));
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }
