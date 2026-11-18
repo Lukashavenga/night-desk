@@ -11,7 +11,7 @@ try {
   page.on('pageerror', (e) => console.log('pageerror:', e.message));
   page.on('console', (m) => { if (m.type() === 'error') console.log('console:', m.text()); });
   await page.goto(`http://localhost:5197/${query}`);
-  await page.waitForFunction(() => window.__sceneReady === true, null, { timeout: 60_000 });
+  await page.waitForFunction(() => window.__sceneReady === true, null, { timeout: 300_000 });
   if (js) console.log('eval:', JSON.stringify(await page.evaluate(js)));
   await page.waitForTimeout(Number(process.env.WAIT ?? 1200));
   await page.screenshot({ path: out });

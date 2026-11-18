@@ -41,7 +41,7 @@ try {
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log(`  [${shot.name}] ${m.type()}: ${m.text()}`); });
     page.on('pageerror', (e) => { failed = true; console.log(`  [${shot.name}] pageerror: ${e.message}`); });
     await page.goto(`http://localhost:${port}/${shot.query}`, { timeout: 120_000 });
-    await page.waitForFunction(() => window.__sceneReady === true, null, { timeout: 60_000 });
+    await page.waitForFunction(() => window.__sceneReady === true, null, { timeout: 300_000 });
     await page.waitForTimeout(2500);
     const fps = await page.evaluate(() => new Promise((res) => {
       let n = 0; const t0 = performance.now();

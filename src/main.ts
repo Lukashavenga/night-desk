@@ -208,7 +208,7 @@ async function main(): Promise<void> {
   };
   scene.environmentIntensity = 0.85;
 
-  if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __room: room, __sky: sky, __time: time, __weather: weather, __hero: hero, __d20: d20, __viking: viking, __stickies: stickies });
+  if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __room: room, __sky: sky, __time: time, __weather: weather, __hero: hero, __d20: d20, __viking: viking, __stickies: stickies, __renderer: renderer });
 
   const camId = params.get('cam');
   const frameCam = () => {
