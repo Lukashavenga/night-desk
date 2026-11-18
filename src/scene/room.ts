@@ -16,6 +16,7 @@ import { framedArt } from '../props/frames';
 import { buildCurtains } from '../props/curtains';
 import { applyPbr, gradientTexture } from '../render/texTools';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { buildDeskBase } from './deskBase';
 
 /** Key heights/positions shared with the layout (metres, y up, window looks down -z = west). */
 export const ROOM = {
@@ -241,17 +242,11 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   nose.castShadow = true;
   nose.receiveShadow = true;
   desk.add(nose);
-  const ped = ROOM.deskTop - 0.05;
-  desk.add(box(0.46, ped, dDepth - 0.06, deskMat, dx0 + 0.25, ped / 2, dz - 0.02, 1.1));
-  desk.add(box(0.46, ped, dDepth - 0.06, deskMat, dx1 - 0.25, ped / 2, dz - 0.02, 1.1));
-  desk.add(box(dx1 - dx0 - 1.0, 0.4, 0.02, deskMat, (dx0 + dx1) / 2, ped - 0.22, wallZ + 0.08, 1.1));
-  const brass = new MeshStandardMaterial({ color: '#c89a5a', roughness: 0.3, metalness: 1 });
-  for (const x of [dx0 + 0.25, dx1 - 0.25]) {
-    for (let i = 1; i <= 2; i++) {
-      desk.add(box(0.44, 0.008, 0.008, new MeshStandardMaterial({ color: '#1a120c' }), x, ped - i * 0.23, ROOM.deskFront - 0.05));
-      desk.add(box(0.08, 0.012, 0.015, brass, x, ped - i * 0.23 + 0.11, ROOM.deskFront - 0.04));
-    }
-  }
+  // Crafted walnut base: drawer pedestals, plinth, mouldings, apron drawer (see deskBase.ts).
+  desk.add(buildDeskBase({
+    x0: dx0, x1: dx1, underY: ROOM.deskTop - 0.05, front: ROOM.deskFront, back: wallZ,
+    pedX: [dx0 + 0.25, dx1 - 0.25], pedW: 0.46, deskMat, walnutMat, darkWalnut,
+  }));
   g.add(desk);
 
   // Desk mat under the keyboard (ChatGPT-generated texture).

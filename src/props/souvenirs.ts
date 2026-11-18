@@ -7,7 +7,6 @@ import {
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import clothUrl from '../../assets/textures/cloth.jpg';
 import knitUrl from '../../assets/textures/knit.jpg';
-import sketchUrl from '../../assets/textures/sketchbook.jpg';
 import { crtDims, type Slot } from '../scene/layout';
 import { ROOM } from '../scene/room';
 import type { CrtBuild } from '../scene/crt';
@@ -22,6 +21,7 @@ import redEyeUrl from '../../assets/channels/red-eye.jpg';
 import lichUrl from '../../assets/channels/lich.jpg';
 import knightCafeUrl from '../../assets/channels/knight.jpg';
 import { heroSlot } from '../scene/layout';
+import { NOTEBOOK_STAND, sketchbook } from './notebook';
 
 const loader = new TextureLoader();
 function tex(url: string, repeat = 1): CanvasTexture | ReturnType<TextureLoader['load']> {
@@ -338,35 +338,6 @@ export function snowGlobe(): { group: Group; update(t: number): void } {
 
 // ---------------------------------------------------------------------------
 // Desk clutter
-
-export function sketchbook(): Group {
-  const g = new Group();
-  const w = 0.27;
-  const d = 0.18;
-  g.add(mesh(new BoxGeometry(w, 0.01, d), new MeshStandardMaterial({ color: '#3a2a20', roughness: 0.7 }), 0, 0.005, 0));
-  const page = mesh(new PlaneGeometry(w - 0.006, d - 0.006), new MeshStandardMaterial({ map: tex(sketchUrl), roughness: 0.9 }), 0, 0.0105, 0, false);
-  page.rotation.x = -Math.PI / 2;
-  g.add(page);
-  // Spiral binding
-  const wire = new MeshStandardMaterial({ color: '#b8b8c0', metalness: 1, roughness: 0.3 });
-  for (let i = 0; i < 14; i++) {
-    const ring = mesh(new TorusGeometry(0.006, 0.0012, 6, 12), wire, 0, 0.011, -d / 2 + 0.01 + i * ((d - 0.02) / 13), false);
-    ring.rotation.y = Math.PI / 2;
-    g.add(ring);
-  }
-  // Pencil
-  const pencil = new Group();
-  const body = mesh(new CylinderGeometry(0.0035, 0.0035, 0.15, 6), new MeshStandardMaterial({ color: '#e8b830', roughness: 0.5 }));
-  body.rotation.z = Math.PI / 2;
-  const tip = mesh(new ConeGeometry(0.0035, 0.014, 6), new MeshStandardMaterial({ color: '#e8d0a8', roughness: 0.7 }), 0.082, 0, 0);
-  tip.rotation.z = -Math.PI / 2;
-  pencil.add(body, tip);
-  pencil.position.set(0.02, 0.016, d / 2 + 0.012);
-  pencil.rotation.y = 0.25;
-  g.add(pencil);
-  g.name = 'sketchbook';
-  return g;
-}
 
 /** Maneki-neko that waves; click for a burst of luck. */
 export function luckyCat(fx: FloatText): { group: Group; paw: Group; click(now: number): void; update(t: number): void } {
@@ -742,8 +713,8 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   group.add(lamp.group);
 
   const book = sketchbook();
-  book.position.set(0.1, deskY + 0.003, 0.47);
-  book.rotation.y = 0.18;
+  book.position.set(-0.37, deskY + 0.001, 0.44);
+  book.rotation.y = 0.1;
   group.add(book);
 
   const cat = luckyCat(fx);
@@ -753,7 +724,8 @@ export function buildSetDressing(fx: FloatText): SetDressing {
 
 
   const gob = goblin();
-  gob.position.set(0.17, deskY + 0.02, 0.46);
+  book.updateMatrixWorld();
+  gob.position.copy(book.localToWorld(new Vector3(NOTEBOOK_STAND.x, NOTEBOOK_STAND.y, NOTEBOOK_STAND.z)));
   gob.scale.setScalar(1.6);
   gob.rotation.y = 0.5;
   group.add(gob);
