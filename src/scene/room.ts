@@ -429,7 +429,6 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   lampLight.shadow.mapSize.set(512, 512);
   lampLight.shadow.bias = -0.002;
   lampLight.shadow.radius = 9;
-  lampLight.shadow.blurSamples = 12;
   g.add(lampLight);
 
   // Sun through the window (direction from suncalc), plus sky ambient and a soft room fill.
