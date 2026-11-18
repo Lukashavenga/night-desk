@@ -1,63 +1,60 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, CylinderGeometry, DataTexture, DoubleSide,
-  Group, Mesh, MeshBasicMaterial, MeshDepthMaterial, MeshDistanceMaterial, MeshPhysicalMaterial, MeshStandardMaterial,
-  NearestFilter, RepeatWrapping, RGBADepthPacking, SphereGeometry, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector3,
-  type Material,
+  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, CylinderGeometry, Group, Mesh,
+  MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, ShaderChunk, SphereGeometry, SRGBColorSpace,
+  TorusGeometry, TubeGeometry, Vector3, type Material,
 } from 'three';
 
 /*
  * The 90s "grape" CRT: a translucent purple case you can see into. The case material is
- * alpha-blended plastic whose opacity rises towards grazing angles (light travels through more
- * plastic at the silhouette), so the edges read as thick, saturated, frosted shell while the faces
- * show the works: the black-coated tube funnel and its glass neck with the gun's heater glowing,
+ * transmissive frosted plastic whose see-through amount falls towards grazing angles (light travels
+ * through more plastic at the silhouette), so the edges read as thick, saturated shell while the
+ * faces show the works, softly blurred: the black-coated tube funnel and its glass neck with the gun's heater glowing,
  * the copper deflection yoke, a degauss coil, the chassis board with its flyback, caps and
  * heatsink, speakers behind the chin and the cable loom. The internals are slightly desaturated
- * and tinted, as if seen through frosted plastic, and the case casts a dithered half-shadow so
- * light still reaches them.
+ * and tinted, as if seen through frosted plastic, and ignore the case's shadow (light reaches them
+ * through the plastic).
  */
 
-/** Turns the case material into tinted, frosted, see-through plastic. */
+/*
+ * Why transmission and not alpha blending: a blended, depthWrite-off, double-sided case has no
+ * stable answer to "which layer is in front" (shell vs housing, back vs front faces, the glass neck
+ * inside), so as the camera drifts the blend order and the dithered shadow mask pop. A transmissive
+ * case is drawn like an opaque object (writes depth, no sorting): it samples a blurred copy of the
+ * opaque scene behind it (the works inside), so the result is a pure function of the view and
+ * cannot flicker. Front faces only: DoubleSide transmission re-flags the material every frame.
+ */
+
+/** Turns the case material into frosted, grape-tinted, see-through plastic. */
 export function grapeCase(m: MeshPhysicalMaterial): void {
-  m.transparent = true;
-  m.opacity = 0.36;
-  m.depthWrite = false;
-  m.side = DoubleSide;
+  m.transmission = 0.9;
+  m.ior = 1.49; // acrylic / polycarbonate
+  m.thickness = 0.01;
+  m.attenuationColor.set('#e2c8ff');
+  m.attenuationDistance = 0.03;
   m.sheen = 0.5;
   m.sheenColor.set('#d8b0ff');
   m.sheenRoughness = 0.45;
   m.emissive.set('#5a2a9a');
-  m.emissiveIntensity = 0.16;
+  m.emissiveIntensity = 0.1;
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `float grazing = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
-      diffuseColor.a = mix(diffuseColor.a, 0.92, pow(grazing, 4.0));
-      #include <opaque_fragment>`,
+      '#include <transmission_fragment>',
+      // Grazing views cross more plastic: less see-through, so edges and corners read as thick,
+      // saturated shell. The body is lit through a light grape tint rather than the dark case colour,
+      // and blurred at a fixed frost roughness while the surface keeps its own gloss.
+      `float grazing = 1.0 - abs(dot(nonPerturbedNormal, normalize(vViewPosition)));
+      vec3 grapeTint = min(mix(vec3(1.0), material.diffuseContribution * 2.2, 0.55), vec3(1.0));
+      ${ShaderChunk.transmission_fragment
+        .replace('material.transmission = transmission;', 'material.transmission = transmission * mix(1.0, 0.3, pow(grazing, 2.5));')
+        .replace('n, v, material.roughness, material.diffuseContribution', 'n, v, 0.3, grapeTint')}`,
     );
   };
   m.customProgramCacheKey = () => 'grape-case';
 }
 
-let ditherTex: DataTexture | undefined;
-/** A 2×2 checker used as an alpha-tested mask so the case casts a ~50% shadow. */
-function dither(): DataTexture {
-  if (ditherTex) return ditherTex;
-  const d = new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255]);
-  ditherTex = new DataTexture(d, 2, 2);
-  ditherTex.magFilter = ditherTex.minFilter = NearestFilter;
-  ditherTex.wrapS = ditherTex.wrapT = RepeatWrapping;
-  ditherTex.repeat.set(220, 220);
-  ditherTex.needsUpdate = true;
-  return ditherTex;
-}
-
-/** Translucent case pieces: drawn before other see-through bits, half-shadow casters. */
-export function translucentCaseMesh(m: Mesh, order = -1): void {
-  // A fixed draw order per layer: with depthWrite off, letting the sorter pick by distance makes the
-  // shell and housing swap order as the camera drifts, which pops the blend (visible flicker).
-  m.renderOrder = order;
-  m.customDepthMaterial = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, alphaMap: dither(), alphaTest: 0.5 });
-  m.customDistanceMaterial = new MeshDistanceMaterial({ alphaMap: dither(), alphaTest: 0.5 });
+/** Translucent case pieces: full shadow casters (the works inside opt out of receiving it). */
+export function translucentCaseMesh(m: Mesh): void {
+  m.castShadow = true;
 }
 
 /** Seen through frosted plastic: pull colour towards a tinted grey without adding light. */
@@ -163,8 +160,8 @@ export function crtInternals(d: InternalsDims): Group {
   const add = (geo: BufferGeometry, mat: Material, x = 0, y = 0, z = 0) => {
     const m = new Mesh(geo, mat);
     m.position.set(x, y, z);
-    m.castShadow = true;
-    m.receiveShadow = true;
+    // No shadows by default: the case casts the set's shadow (the funnel opts in below), and a
+    // shadow map on small parts behind frosted plastic only adds acne and shimmer as the camera drifts.
     g.add(m);
     return m;
   };
@@ -214,7 +211,8 @@ export function crtInternals(d: InternalsDims): Group {
       geo.setIndex(idx.map((_, i) => idx[i - (i % 3) + [0, 2, 1][i % 3]]));
       geo.computeVertexNormals();
     }
-    add(geo, aquadag);
+    // The funnel still casts: it is what keeps back light off the bezel and screen surround.
+    add(geo, aquadag).castShadow = true;
   }
 
   // --- Degauss coil taped round the skirt.
@@ -235,10 +233,9 @@ export function crtInternals(d: InternalsDims): Group {
 
   // --- Neck: clear glass with the electron gun inside and a glowing heater.
   const neckLen = zf1 - zn1;
-  const glass = new MeshPhysicalMaterial({ color: '#d8e2ea', roughness: 0.06, transparent: true, opacity: 0.28, depthWrite: false, clearcoat: 1 });
-  const neck = add(new CylinderGeometry(neckR, neckR, neckLen, 32, 1, true).rotateX(Math.PI / 2), glass, d.sx, cy, (zf1 + zn1) / 2);
-  neck.renderOrder = -2;
-  neck.castShadow = false;
+  // Opaque so it lands in the transmission buffer the case samples (transparent objects don't).
+  const glass = hazed(new MeshStandardMaterial({ color: '#7d8a96', roughness: 0.1, metalness: 0.6 }));
+  add(new CylinderGeometry(neckR, neckR, neckLen, 32, 1, true).rotateX(Math.PI / 2), glass, d.sx, cy, (zf1 + zn1) / 2);
   for (const [z0, len, r] of [[0.012, 0.012, 0.0085], [0.03, 0.016, 0.0095], [0.052, 0.01, 0.009], [0.068, 0.012, 0.0075]] as const) {
     add(new CylinderGeometry(r, r, len, 20).rotateX(Math.PI / 2), steel, d.sx, cy, zf1 - z0 - len / 2);
   }
