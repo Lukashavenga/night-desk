@@ -534,7 +534,7 @@ export function mechanicalKeyboard(): Keyboard {
   const coilCurve = new CatmullRomCurve3([...lead, ...coil, new Vector3(cx, coilY + coilR - 0.001, coilEnd - 0.008)]);
   const braid = braidTexture();
   const sleeve = new MeshPhysicalMaterial({
-    color: '#7348b8', roughness: 0.62, sheen: 0.8, sheenRoughness: 0.5, sheenColor: '#d6b0ff', bumpMap: braid, bumpScale: 1.2,
+    color: '#3e2a63', roughness: 0.7, sheen: 0.35, sheenRoughness: 0.6, sheenColor: '#9a7ad0', bumpMap: braid, bumpScale: 1.2,
   });
   const coilLen = coilCurve.getLength();
   const coilMat = sleeve.clone();

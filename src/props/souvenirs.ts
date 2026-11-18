@@ -470,7 +470,7 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   group.add(books);
 
   const chair = chairWithBlanket();
-  chair.position.set(0.52, 0.44, 1.32);
+  chair.position.set(0.9, 0.42, 1.45);
   chair.rotation.y = -0.42;
   group.add(chair);
 
