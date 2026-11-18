@@ -1,8 +1,8 @@
 import {
   AdditiveBlending, BoxGeometry, CapsuleGeometry, SpotLight, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
-  Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
+  Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
   MeshStandardMaterial, PlaneGeometry, PointLight, Points, PointsMaterial, SRGBColorSpace, SphereGeometry,
-  Sprite, SpriteMaterial, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3,
+  TextureLoader, TorusGeometry, TubeGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import booksUrl from '../../assets/textures/books.jpg';
@@ -11,6 +11,7 @@ import catsUrl from '../../assets/art/cats.jpg';
 import { ROOM } from '../scene/room';
 import { mechanicalKeyboard } from './keyboard';
 import { orchid, pothos } from './plants';
+import { mugWithSteam } from './coffeeMug';
 import type { SkyState } from '../time/skyState';
 
 const loader = new TextureLoader();
@@ -30,65 +31,6 @@ function softDot(inner = 'rgba(255,255,255,1)'): CanvasTexture {
 }
 
 // ---------------------------------------------------------------------------
-
-/** Dark ceramic mug with coffee and rising steam sprites. */
-function mugWithSteam(particles: number): { group: Group; update(t: number, dt: number): void } {
-  const g = new Group();
-  const ceramic = new MeshPhysicalMaterial({ color: '#1f1c22', roughness: 0.3, clearcoat: 0.8 });
-  const profile = [[0, 0], [0.034, 0], [0.036, 0.004], [0.037, 0.09], [0.034, 0.09], [0.033, 0.006], [0, 0.006]].map(([x, y]) => new Vector2(x, y));
-  const mug = new Mesh(new LatheGeometry(profile, 40), ceramic);
-  mug.castShadow = true;
-  mug.receiveShadow = true;
-  const handle = new Mesh(new TorusGeometry(0.022, 0.0055, 12, 24, Math.PI), ceramic);
-  handle.rotation.z = -Math.PI / 2;
-  handle.position.set(0.036, 0.045, 0);
-  const coffee = new Mesh(new CylinderGeometry(0.033, 0.033, 0.002, 32), new MeshPhysicalMaterial({ color: '#2a160c', roughness: 0.1, clearcoat: 1 }));
-  coffee.position.y = 0.078;
-  // Mountain print band
-  const band = new Mesh(new CylinderGeometry(0.0372, 0.0372, 0.02, 40, 1, true), new MeshStandardMaterial({ color: '#c8b48a', roughness: 0.6 }));
-  band.position.y = 0.05;
-  g.add(mug, handle, coffee, band);
-
-  // Wispy steam: a few offset soft blobs per sprite instead of one round dot.
-  const wc = document.createElement('canvas');
-  wc.width = wc.height = 64;
-  const wctx = wc.getContext('2d')!;
-  for (let i = 0; i < 7; i++) {
-    const x = 20 + Math.random() * 24;
-    const y = 12 + i * 6 + Math.random() * 4;
-    const r = 6 + Math.random() * 8;
-    const gr = wctx.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, 'rgba(255,255,255,0.35)');
-    gr.addColorStop(1, 'rgba(255,255,255,0)');
-    wctx.fillStyle = gr;
-    wctx.fillRect(0, 0, 64, 64);
-  }
-  const tex = new CanvasTexture(wc);
-  const n = Math.max(6, Math.round(22 * particles));
-  const puffs: { s: Sprite; age: number; life: number; seed: number }[] = [];
-  for (let i = 0; i < n; i++) {
-    const s = new Sprite(new SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0, color: '#fff4ea' }));
-    g.add(s);
-    puffs.push({ s, age: (i / n) * 3, life: 2.6 + Math.random(), seed: Math.random() * 10 });
-  }
-  return {
-    group: g,
-    update(t, dt) {
-      for (const p of puffs) {
-        p.age += dt;
-        if (p.age > p.life) { p.age = 0; p.seed = Math.random() * 10; }
-        const k = p.age / p.life;
-        const y = 0.085 + k * 0.17;
-        const sway = Math.sin(t * 1.3 + p.seed + k * 4) * 0.012 * (0.3 + k);
-        p.s.position.set(sway, y, Math.cos(t * 0.9 + p.seed) * 0.006 * k);
-        const size = 0.02 + k * 0.07;
-        p.s.scale.set(size, size * 1.3, 1);
-        (p.s.material as SpriteMaterial).opacity = Math.sin(k * Math.PI) * 0.1;
-        (p.s.material as SpriteMaterial).rotation = p.seed + k * 1.5;
-      }
-    },
-  };
-}
 
 /**
  * String lights that actually hang from something: wrapped around the brass curtain rod, then
