@@ -39,7 +39,7 @@ export const ROOM = {
 export interface Room {
   group: Group;
   sun: DirectionalLight;
-  lamp: PointLight;
+  lamp: SpotLight;
   lampGroup: Group;
   toggleLamp(): boolean;
   applySky(s: SkyState): void;
@@ -486,7 +486,9 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
     k.position.copy(p);
     return k;
   };
-  const shadeDir = new Vector3(-0.35, -1, 0.3).normalize();
+  // The shade turns toward the left CRT so the lamp throws a warm pool over it and the wall behind.
+  const lampAim = new Vector3(-0.6, dy + 0.2, -0.3);
+  const shadeDir = lampAim.clone().sub(p2).normalize().add(new Vector3(0, -0.4, 0)).normalize();
   const shadeProfile = [[0.014, 0.0], [0.03, -0.018], [0.06, -0.07], [0.082, -0.1], [0.086, -0.108]].map(([x, y]) => new Vector2(x, y));
   const enamel = new MeshPhysicalMaterial({ color: '#1d2a22', roughness: 0.5, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.32, envMapIntensity: 0.5, side: DoubleSide });
   const shadeOut = new Mesh(new LatheGeometry(shadeProfile, 48), enamel);
@@ -598,8 +600,12 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       m.position.set((rx0 + rx1) / 2, y - 0.03 - 0.06, wallZ + 0.002);
     }, 0.45);
   }
-  const lampLight = new PointLight('#ffa048', 1.75, 4, 1.7);
+  // A spot (one shadow map instead of a point light's six) with a soft but visible edge.
+  const LAMP_I = 4.2;
+  const lampLight = new SpotLight('#ffa048', LAMP_I, 4, 0.62, 0.5, 1.7);
   lampLight.position.copy(bulb.position).addScaledVector(shadeDir, 0.03);
+  lampLight.target.position.copy(lampAim);
+  g.add(lampLight.target);
   lampLight.castShadow = true;
   lampLight.shadow.mapSize.set(512, 512);
   lampLight.shadow.bias = -0.002;
@@ -638,6 +644,19 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   fill.position.set(1.5, 1.6, 3.5);
   g.add(fill);
 
+  // Cool violet sky fill from the window side, so the shadows go dusky instead of brown.
+  const skyFill = new DirectionalLight(palette.duskViolet, 0.5);
+  skyFill.position.set(-3.2, 1.9, 0.9);
+  skyFill.name = 'fill_window_violet';
+  g.add(skyFill);
+
+  // Screen-side rim on the club chair and throw: the foreground reads as a silhouette with a lit edge.
+  const chairRim = new SpotLight('#a4b0ff', 3.2, 3, 0.42, 0.85, 2);
+  chairRim.position.set(0.15, 1.3, 0.6);
+  chairRim.target.position.set(0.42, 0.8, 1.9);
+  chairRim.name = 'rim_chair';
+  g.add(chairRim, chairRim.target);
+
   // Soft bounce, no shadows: the lamp, screens and fairy lights spilling back off the floorboards, the desk and
   // the room behind the camera. They hold the walnut desk front, the drawers, the floor, the chair's back and the
   // crown/ceiling up out of black at night, warm and dim, without touching the practicals themselves.
@@ -663,7 +682,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
     lampGroup: lamp,
     toggleLamp() {
       lampOn = !lampOn;
-      lampLight.intensity = lampOn ? 1.75 : 0;
+      lampLight.intensity = lampOn ? LAMP_I : 0;
       bulbMat.color.copy(bulbOn).multiplyScalar(lampOn ? 1 : 0.02);
       return lampOn;
     },
@@ -676,14 +695,15 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       // castShadow stays on: toggling it changes the shadow-light count and recompiles every shader.
       sun.shadow.autoUpdate = up; // but skip re-rendering its shadow map while the sun is down
       if (up) sun.shadow.needsUpdate = true;
-      hemi.color.copy(s.zenith).lerp(s.horizon, 0.5).lerp(lampC, 0.28).lerp(duskC, 0.42 + 0.2 * s.night);
-      hemi.intensity = 0.42 + s.ambient * 0.45;
+      hemi.color.copy(s.zenith).lerp(s.horizon, 0.5).lerp(lampC, 0.18).lerp(duskC, 0.4 + 0.2 * s.night);
+      hemi.intensity = 0.32 + s.ambient * 0.36;
+      skyFill.intensity = 0.15 + 0.25 * s.night;
       key.color.copy(tmpC.copy(s.horizon).lerp(lampC, 0.55)).lerp(lampC, s.night);
-      key.intensity = 4.2 + 4.5 * (1 - s.night);
+      key.intensity = (4.2 + 4.5 * (1 - s.night)) * 0.8;
       // Bounce rises as the daylight goes, so the low walnut never sinks to black.
       const lampK = lampOn ? 1 : 0.35;
-      floorBounce.intensity = (0.35 + 2.1 * s.night) * lampK;
-      roomBounce.intensity = (0.35 + 2.0 * s.night) * (0.6 + 0.4 * lampK);
+      floorBounce.intensity = (0.35 + 2.1 * s.night) * lampK * 0.8;
+      roomBounce.intensity = (0.35 + 2.0 * s.night) * (0.6 + 0.4 * lampK) * 0.8;
     },
   };
 }

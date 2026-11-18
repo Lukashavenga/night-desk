@@ -1,10 +1,10 @@
 import {
-  BlendFunction, BloomEffect, BrightnessContrastEffect, DepthOfFieldEffect, EffectComposer, EffectPass, GodRaysEffect,
+  BlendFunction, BloomEffect, Effect, BrightnessContrastEffect, DepthOfFieldEffect, EffectComposer, EffectPass, GodRaysEffect,
   HueSaturationEffect, KernelSize, NoiseEffect, RenderPass, ToneMappingEffect, ToneMappingMode, VignetteEffect,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import {
-  Color, HalfFloatType, Mesh, MeshBasicMaterial, SphereGeometry, Vector2, type Camera, type Scene, type Vector3,
+  Color, HalfFloatType, Uniform, Mesh, MeshBasicMaterial, SphereGeometry, Vector2, type Camera, type Scene, type Vector3,
   type WebGLRenderer,
 } from 'three';
 import type { Quality } from './quality';
@@ -18,6 +18,42 @@ export interface Post {
   setFocus(distance: number): void;
 }
 
+/**
+ * Split-tone grade after tone mapping: the darks lean toward a dusky violet and the highlights
+ * stay warm, luminance-preserving, so the practicals carry the warmth against cool shadows.
+ */
+class SplitToneEffect extends Effect {
+  constructor(shadow: string, highlight: string, shadowAmount: number, highlightAmount: number) {
+    const norm = (hex: string) => {
+      const c = new Color(hex);
+      const l = c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
+      return c.multiplyScalar(1 / Math.max(l, 1e-4));
+    };
+    super('SplitToneEffect', /* glsl */ `
+      uniform vec3 shadowTint;
+      uniform vec3 highlightTint;
+      uniform float shadowAmount;
+      uniform float highlightAmount;
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        vec3 c = inputColor.rgb;
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        // Linear luminance: 0.06 is about 27% in sRGB, so only the true darks lean violet.
+        float sw = (1.0 - smoothstep(0.0, 0.06, l)) * shadowAmount;
+        float hw = smoothstep(0.3, 1.0, l) * highlightAmount;
+        c = mix(c, l * shadowTint, sw);
+        c = mix(c, l * highlightTint, hw);
+        outputColor = vec4(c, inputColor.a);
+      }`, {
+      uniforms: new Map<string, Uniform>([
+        ['shadowTint', new Uniform(norm(shadow))],
+        ['highlightTint', new Uniform(norm(highlight))],
+        ['shadowAmount', new Uniform(shadowAmount)],
+        ['highlightAmount', new Uniform(highlightAmount)],
+      ]),
+    });
+  }
+}
+
 /** AO → DOF → god rays + bloom → ACES → grade → vignette + grain. */
 export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera, q: Quality): Post {
   const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: q.msaa });
@@ -29,8 +65,8 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
     ao = new N8AOPostPass(scene, camera, size.x, size.y);
     ao.configuration.aoRadius = 0.12;
     ao.configuration.distanceFalloff = 1.0;
-    ao.configuration.intensity = 2.6;
-    ao.configuration.color = new Color('#1a0c10');
+    ao.configuration.intensity = 3.1;
+    ao.configuration.color = new Color('#0c0612');
     ao.configuration.halfRes = true;
     ao.configuration.gammaCorrection = false;
     ao.setQualityMode('Medium');
@@ -71,15 +107,17 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
     ? new DepthOfFieldEffect(camera, { focusDistance: 2.4, focusRange: 2.2, bokehScale: 1.15, resolutionScale: 0.5 })
     : undefined;
 
-  const grade = new HueSaturationEffect({ saturation: 0.06, hue: 0.01 });
-  const contrast = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.07 });
+  // Violet darks (#3a1f5a), warm highs.
+  const splitTone = new SplitToneEffect('#3a1f5a', '#ffc890', 0.4, 0.1);
+  const grade = new HueSaturationEffect({ saturation: 0.08, hue: 0.0 });
+  const contrast = new BrightnessContrastEffect({ brightness: -0.01, contrast: 0.12 });
   const toneMapping = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
   const vignette = new VignetteEffect({ offset: 0.3, darkness: 0.55 });
   const grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: false });
   grain.blendMode.opacity.value = 0.06;
 
   if (dof) composer.addPass(new EffectPass(camera, dof));
-  composer.addPass(new EffectPass(camera, godRays, bloom, toneMapping, grade, contrast, vignette, grain));
+  composer.addPass(new EffectPass(camera, godRays, bloom, toneMapping, splitTone, grade, contrast, vignette, grain));
 
   return {
     composer,

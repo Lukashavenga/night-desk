@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BoxGeometry, CapsuleGeometry, SpotLight, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
+  AdditiveBlending, BoxGeometry, CapsuleGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
   Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
   MeshStandardMaterial, PlaneGeometry, PointLight, Points, PointsMaterial, SRGBColorSpace, SphereGeometry,
   TextureLoader, TorusGeometry, TubeGeometry, Vector3,
@@ -84,7 +84,7 @@ function fairyLights(): { group: Group; update(t: number, boost: number): void }
     g.add(hook, shank);
   }
   const len = curve.getLength();
-  const n = Math.round(len * 10);
+  const n = Math.round(len / 0.15); // a bulb every ~15 cm
   const socketGeo = new CylinderGeometry(0.0032, 0.0028, 0.008, 8);
   const globeGeo = new SphereGeometry(0.0062, 12, 10);
   const sockets = new InstancedMesh(socketGeo, new MeshStandardMaterial({ color: '#1a1612', roughness: 0.4 }), n);
@@ -117,8 +117,8 @@ function fairyLights(): { group: Group; update(t: number, boost: number): void }
     update(t, boost) {
       for (let i = 0; i < n; i++) {
         const tw = 0.82 + 0.18 * Math.sin(t * (0.8 + (phases[i] % 1.2)) + phases[i]) + boost * (0.5 + 0.5 * Math.sin(t * 20 + i));
-        globes.setColorAt(i, c.copy(base[i]).multiplyScalar(1.3 * tw));
-        halo.setColorAt(i, c.copy(base[i]).multiplyScalar(1.0 * tw));
+        globes.setColorAt(i, c.copy(base[i]).multiplyScalar(3.2 * tw));
+        halo.setColorAt(i, c.copy(base[i]).multiplyScalar(1.3 * tw));
       }
       globes.instanceColor!.needsUpdate = true;
       halo.instanceColor!.needsUpdate = true;
@@ -126,43 +126,46 @@ function fairyLights(): { group: Group; update(t: number, boost: number): void }
   };
 }
 
-/** Brass gallery light over the big framed print: warm glow, an old bulb that flickers now and then. */
+/** Hot magenta neon tube above the big print: HDR glow, a pink wash on the wall, frames and ivy, and an old ballast that stutters now and then. */
 function neonSign(): { group: Group; update(t: number): void; buzz(now: number): void } {
   const g = new Group();
   const L = 0.5;
-  const brass = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.44 });
-  const shade = new Mesh(new CylinderGeometry(0.032, 0.032, L, 24, 1, false, Math.PI * 0.15, Math.PI * 1.3).rotateZ(Math.PI / 2), brass);
-  shade.rotation.x = -0.5;
-  g.add(shade);
+  const NEON = '#ff3db4';
+  const metal = new MeshPhysicalMaterial({ color: '#2a2630', metalness: 0.8, roughness: 0.45 });
+  // Tube: a bright core inside a softer glass sleeve, plus an additive halo so it reads as gas glow, not a bar.
+  const mat = new MeshBasicMaterial({ color: new Color(NEON).multiplyScalar(4.2), toneMapped: false });
+  const tube = new Mesh(new CylinderGeometry(0.009, 0.009, L - 0.03, 16).rotateZ(Math.PI / 2), mat);
+  g.add(tube);
+  const haloMat = new MeshBasicMaterial({ color: new Color(NEON).multiplyScalar(0.9), transparent: true, opacity: 0.28, depthWrite: false, blending: AdditiveBlending, toneMapped: false });
+  const halo = new Mesh(new CylinderGeometry(0.026, 0.026, L - 0.01, 20).rotateZ(Math.PI / 2), haloMat);
+  g.add(halo);
+  // Dark end caps and two stand-off clips to the wall.
   for (const side of [-1, 1]) {
-    const cap = new Mesh(new CylinderGeometry(0.034, 0.034, 0.008, 24).rotateZ(Math.PI / 2), brass);
-    cap.position.x = side * L / 2;
-    const arm = new Mesh(new CylinderGeometry(0.005, 0.005, 0.14, 10), brass);
-    arm.rotation.x = Math.PI / 2 - 0.35;
-    arm.position.set(side * (L / 2 - 0.08), 0.02, -0.06);
-    g.add(cap, arm);
+    const cap = new Mesh(new CylinderGeometry(0.014, 0.014, 0.026, 16).rotateZ(Math.PI / 2), metal);
+    cap.position.x = side * (L / 2 - 0.004);
+    const arm = new Mesh(new CylinderGeometry(0.004, 0.004, 0.08, 8).rotateX(Math.PI / 2), metal);
+    arm.position.set(side * (L / 2 - 0.09), 0, -0.04);
+    const clip = new Mesh(new TorusGeometry(0.012, 0.0025, 6, 16).rotateY(Math.PI / 2), metal);
+    clip.position.set(side * (L / 2 - 0.09), 0, 0);
+    g.add(cap, arm, clip);
   }
-  const mat = new MeshBasicMaterial({ color: new Color('#ffc874').multiplyScalar(1.5), toneMapped: false });
-  const glowStrip = new Mesh(new BoxGeometry(L - 0.04, 0.006, 0.012), mat);
-  glowStrip.position.set(0, -0.026, 0.012);
-  g.add(glowStrip);
-  // One wide spot washes the print (was two narrow ones; fewer lights = lighter shaders).
-  const lights = [0].map((x) => {
-    const l = new SpotLight('#ffbc5e', 1.8, 1.8, 1.15, 1, 1.4);
-    l.position.set(x, -0.03, 0.06);
-    l.target.position.set(x, -0.4, -0.05);
-    g.add(l, l.target);
-    return l;
-  });
+  // Pink wash: a point light just off the tube lights the wall above and below it, the frame tops and the
+  // ivy (a rect area light is one-sided and can't light the wall it's mounted on).
+  const BASE_I = 1.15;
+  const light = new PointLight(NEON, BASE_I, 1.7, 1.6);
+  light.position.set(0, 0.05, 0.15);
+  g.add(light);
   const base = mat.color.clone();
+  const haloBase = haloMat.color.clone();
   let flickerUntil = 0;
   return {
     group: g,
     update(t) {
       if (t > flickerUntil + 8 && Math.random() < 0.001) flickerUntil = t + 0.35 + Math.random() * 0.3;
-      const on = t < flickerUntil ? (Math.random() > 0.5 ? 1 : 0.35) : 1;
+      const on = t < flickerUntil ? (Math.random() > 0.5 ? 1 : 0.25) : 1;
       mat.color.copy(base).multiplyScalar(on);
-      for (const l of lights) l.intensity = 1.8 * on;
+      haloMat.color.copy(haloBase).multiplyScalar(on);
+      light.intensity = BASE_I * on;
     },
     buzz(now) {
       flickerUntil = now + 0.7;
