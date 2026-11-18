@@ -470,8 +470,9 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   group.add(books);
 
   const chair = chairWithBlanket();
-  chair.position.set(0.9, 0.42, 1.45);
-  chair.rotation.y = -0.42;
+  // Foreground framing: turned toward the desk, its top roll kept under the sight line to the D20, clock and headphones.
+  chair.position.set(0.38, 0.38, 1.8);
+  chair.rotation.y = 0.3;
   group.add(chair);
 
   const ship = longship();

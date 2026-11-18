@@ -1,5 +1,5 @@
 import {
-  CatmullRomCurve3,  TubeGeometry,  TorusGeometry,  DoubleSide,  AdditiveBlending, BoxGeometry, Color, LatheGeometry, Vector2, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
+  CatmullRomCurve3,  TubeGeometry, ExtrudeGeometry, Shape, type BufferGeometry,  TorusGeometry,  DoubleSide,  AdditiveBlending, BoxGeometry, Color, LatheGeometry, Vector2, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
   MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, PointLight,
   SphereGeometry, SpotLight, Vector3,
 } from 'three';
@@ -17,6 +17,7 @@ import { buildCurtains } from '../props/curtains';
 import { applyPbr, gradientTexture } from '../render/texTools';
 import { mergeWood, oiledWood, woodBoard } from '../render/woodTex';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildDeskBase } from './deskBase';
 
 /** Key heights/positions shared with the layout (metres, y up, window looks down -z = west). */
@@ -67,6 +68,115 @@ function box(w: number, h: number, d: number, mat: MeshStandardMaterial, x: numb
   return m;
 }
 
+/**
+ * Aged chalk-paint plaster: large soft mottling (patchy coats, trowel unevenness), faint damp blooms low down
+ * and a smoky darkening toward the ceiling, all in world space so the long green runs never read as flat.
+ */
+function agedPlaster(mat: MeshStandardMaterial): void {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPlasterPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvPlasterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vPlasterPos;
+float plHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float plNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(plHash(i), plHash(i + vec2(1, 0)), f.x), mix(plHash(i + vec2(0, 1)), plHash(i + vec2(1, 1)), f.x), f.y);
+}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+{
+  vec2 q = vec2(vPlasterPos.x + vPlasterPos.z * 0.93, vPlasterPos.y);
+  float n = plNoise(q * 1.3) * 0.5 + plNoise(q * 3.7 + 7.1) * 0.3 + plNoise(q * 9.0 + 3.3) * 0.2;
+  float bloom = smoothstep(0.55, 0.85, plNoise(q * 0.9 + 11.0)) * (1.0 - smoothstep(1.2, 2.0, vPlasterPos.y));
+  float soot = smoothstep(2.15, 2.95, vPlasterPos.y);
+  diffuseColor.rgb *= (0.84 + 0.3 * n) * (1.0 - 0.14 * bloom) * (1.0 - 0.22 * soot);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 1.0, 0.86), bloom * 0.6);
+}`);
+  };
+  mat.customProgramCacheKey = () => 'agedPlaster';
+}
+
+/**
+ * Crown and ceiling: an ogee crown moulding (fillet, cove, fascia, cyma) running round the room above the
+ * existing dentil course, and a coffered walnut ceiling: deep beams on a grid with a cove bead along each
+ * beam's foot, over the boarded ceiling. Beams are merged into one mesh.
+ */
+function buildCrownAndCeiling(walnutMat: MeshStandardMaterial, darkWalnut: MeshStandardMaterial): Group {
+  const { wallZ, leftX, rightX, height } = ROOM;
+  const grp = new Group();
+  grp.name = 'crown_ceiling';
+  const crownBase = height - 0.14;
+  // Profile in (out from wall, up from crownBase).
+  const sh = new Shape();
+  sh.moveTo(0, 0);
+  sh.lineTo(0.054, 0);
+  sh.lineTo(0.054, 0.011);
+  sh.quadraticCurveTo(0.054, 0.017, 0.047, 0.018);
+  sh.quadraticCurveTo(0.05, 0.062, 0.1, 0.074); // cove
+  sh.lineTo(0.104, 0.076);
+  sh.lineTo(0.104, 0.092); // fascia
+  sh.lineTo(0.112, 0.094);
+  sh.lineTo(0.112, 0.101);
+  sh.bezierCurveTo(0.15, 0.104, 0.142, 0.132, 0.19, 0.134); // cyma recta
+  sh.lineTo(0.198, 0.136);
+  sh.lineTo(0.198, 0.14);
+  sh.lineTo(0, 0.14);
+  sh.closePath();
+  const run = (len: number) => new ExtrudeGeometry(sh, { depth: len, bevelEnabled: false, curveSegments: 10 });
+  const place = (geo: BufferGeometry, setup: (m: Mesh) => void) => {
+    const m = new Mesh(geo, walnutMat);
+    m.castShadow = false;
+    m.receiveShadow = true;
+    setup(m);
+    grp.add(m);
+  };
+  // Back wall: extrusion runs along -x from rightX.
+  place(run(rightX - leftX), (m) => {
+    m.rotation.y = -Math.PI / 2;
+    m.position.set(rightX, crownBase, wallZ);
+  });
+  const sideLen = 3.2;
+  // Left wall: profile out along +x, run along +z.
+  place(run(sideLen), (m) => m.position.set(leftX, crownBase, wallZ));
+  // Right wall: mirrored.
+  place(run(sideLen), (m) => {
+    m.rotation.y = Math.PI;
+    m.position.set(rightX, crownBase, wallZ + sideLen);
+  });
+  // Bead fillet between the dentils and the crown.
+  const fil = new Mesh(uvBox(rightX - leftX, 0.012, 0.058, 0.8), darkWalnut);
+  fil.position.set((leftX + rightX) / 2, crownBase - 0.006, wallZ + 0.029);
+  grp.add(fil);
+
+  // Coffered ceiling: beams across (x) and front-to-back (z), with a cove bead each side at the foot.
+  const parts: BufferGeometry[] = [];
+  const bw = 0.12;
+  const bd = 0.11;
+  const ceilY = height;
+  const zFar = wallZ + 0.2;
+  const zNear = wallZ + sideLen;
+  const xs = [-1.0, 0.0, 1.0];
+  const zs = [wallZ + 0.95, wallZ + 1.9];
+  const add = (w: number, h: number, d: number, x: number, y: number, z: number) => parts.push(uvBox(w, h, d, 0.8).translate(x, y, z));
+  for (const x of xs) {
+    add(bw, bd, zNear - zFar, x, ceilY - bd / 2, (zFar + zNear) / 2);
+    for (const s of [-1, 1]) add(0.02, 0.018, zNear - zFar, x + s * (bw / 2 + 0.01), ceilY - bd + 0.02, (zFar + zNear) / 2);
+  }
+  for (const z of zs) {
+    add(rightX - leftX - 0.4, bd * 0.86, bw, 0, ceilY - (bd * 0.86) / 2, z);
+    for (const s of [-1, 1]) add(rightX - leftX - 0.4, 0.018, 0.02, 0, ceilY - bd * 0.86 + 0.02, z + s * (bw / 2 + 0.01));
+  }
+  // A wall beam (ceiling plate) just inside the crown on the side walls.
+  for (const x of [leftX + 0.2 + bw / 2, rightX - 0.2 - bw / 2]) add(bw, bd * 0.7, zNear - wallZ - 0.2, x, ceilY - bd * 0.35, (wallZ + 0.2 + zNear) / 2);
+  const beams = new Mesh(mergeGeometries(parts, false)!, walnutMat);
+  beams.name = 'ceiling_beams';
+  beams.receiveShadow = true;
+  grp.add(beams);
+  return grp;
+}
+
 export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): Room {
   const g = new Group();
   g.name = 'room';
@@ -79,6 +189,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   // Deep moss-green chalk paint above, walnut raised-panel wainscot below.
   const panelMat = new MeshStandardMaterial({ color: '#d8e6cf' });
   applyPbr(panelMat, mossUrl, { normalStrength: 3, roughness: [0.82, 0.97], anisotropy: an });
+  agedPlaster(panelMat);
   const wainMat = new MeshPhysicalMaterial({ color: '#ffffff', clearcoat: 0.12, clearcoatRoughness: 0.55, specularIntensity: 0.6 });
   applyPbr(wainMat, wainscotUrl, { normalStrength: 2.2, soften: 1, roughness: [0.55, 0.85], anisotropy: an });
   const walnutMat = new MeshPhysicalMaterial({ color: '#6a3c20', clearcoat: 0.12, clearcoatRoughness: 0.55, specularIntensity: 0.6 });
@@ -131,9 +242,16 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   floor.name = 'floor';
   g.add(floor);
 
-  const ceiling = new Mesh(new PlaneGeometry(6, 6), new MeshStandardMaterial({ color: '#3a2c30', roughness: 0.95 }));
+  // Dark walnut boarded ceiling between coffer beams (see below the crown).
+  const ceilMat = new MeshStandardMaterial({ color: '#5a4038' });
+  applyPbr(ceilMat, woodUrl, { normalStrength: 1, soften: 2, roughness: [0.6, 0.85], anisotropy: an });
+  const ceilGeo = new PlaneGeometry(6, 6);
+  ceilGeo.attributes.uv.array.forEach((_v, i, arr) => ((arr as Float32Array)[i] *= 5));
+  const ceiling = new Mesh(ceilGeo, ceilMat);
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(0, height, 1.5);
+  ceiling.receiveShadow = true;
+  ceiling.name = 'ceiling';
   g.add(ceiling);
 
   // Back wall around the window opening (a real hole: the city is outside).
@@ -170,7 +288,6 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   };
   rail(WAIN + 0.02, 0.05, 0.04); // chair rail
   rail(2.56, 0.04, 0.03); // picture rail
-  g.add(box(rightX - leftX, 0.14, 0.07, walnutMat, (leftX + rightX) / 2, height - 0.07, wallZ + 0.035, 0.8)); // crown
   g.add(box(rightX - leftX, 0.1, 0.03, walnutMat, (leftX + rightX) / 2, 0.05, wallZ + 0.02, 0.8)); // skirting
   for (const x of [win.x1 + 0.05, 1.02, rightX - 0.05]) {
     g.add(box(0.07, height - WAIN - 0.2, 0.026, walnutMat, x, (WAIN + height - 0.14) / 2, wallZ + 0.013, 0.8));
@@ -203,6 +320,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
     g.add(box(0.026, 0.035, 0.03, walnutMat, x, height - 0.16, wallZ + 0.03, 0.4));
   }
   g.add(box(rightX - leftX, 0.025, 0.05, darkWalnut, (leftX + rightX) / 2, height - 0.19, wallZ + 0.025, 0.8));
+  g.add(buildCrownAndCeiling(walnutMat, darkWalnut));
   const corbel = new Group();
   corbel.add(box(0.16, 0.05, 0.08, walnutMat, 0, 0, 0, 0.5));
   corbel.add(box(0.12, 0.06, 0.07, walnutMat, 0, -0.05, -0.005, 0.5));
@@ -475,6 +593,20 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   fill.position.set(1.5, 1.6, 3.5);
   g.add(fill);
 
+  // Soft bounce, no shadows: the lamp, screens and fairy lights spilling back off the floorboards, the desk and
+  // the room behind the camera. They hold the walnut desk front, the drawers, the floor, the chair's back and the
+  // crown/ceiling up out of black at night, warm and dim, without touching the practicals themselves.
+  const floorBounce = new PointLight('#ffad78', 0, 2.8, 1.5);
+  floorBounce.position.set(-0.1, 0.3, 0.95);
+  floorBounce.name = 'bounce_floor';
+  const roomBounce = new PointLight('#ffa66a', 0, 2.2, 1.6);
+  roomBounce.position.set(0.55, 1.05, 2.75);
+  roomBounce.name = 'bounce_room';
+  const crownGlow = new PointLight('#ffb27a', 0, 2.8, 1.6);
+  crownGlow.position.set(0.15, height - 0.32, wallZ + 0.55);
+  crownGlow.name = 'bounce_crown';
+  g.add(floorBounce, roomBounce, crownGlow);
+
   const tmpC = new Color();
   const lampC = new Color(palette.lamp);
   const duskC = new Color(palette.duskViolet);
@@ -503,6 +635,11 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       hemi.intensity = 0.42 + s.ambient * 0.45;
       key.color.copy(tmpC.copy(s.horizon).lerp(lampC, 0.55)).lerp(lampC, s.night);
       key.intensity = 4.2 + 4.5 * (1 - s.night);
+      // Bounce rises as the daylight goes, so the low walnut never sinks to black.
+      const lampK = lampOn ? 1 : 0.35;
+      floorBounce.intensity = (0.35 + 2.1 * s.night) * lampK;
+      roomBounce.intensity = (0.15 + 0.9 * s.night) * lampK;
+      crownGlow.intensity = 0.3 + 1.7 * s.night;
     },
   };
 }
