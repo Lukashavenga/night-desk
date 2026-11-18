@@ -77,23 +77,24 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   // Deep moss-green chalk paint above, walnut raised-panel wainscot below.
   const panelMat = new MeshStandardMaterial({ color: '#d8e6cf' });
   applyPbr(panelMat, mossUrl, { normalStrength: 3, roughness: [0.82, 0.97], anisotropy: an });
-  const wainMat = new MeshPhysicalMaterial({ color: '#ffffff', clearcoat: 0.35, clearcoatRoughness: 0.3 });
-  applyPbr(wainMat, wainscotUrl, { normalStrength: 6, roughness: [0.38, 0.72], anisotropy: an });
-  const walnutMat = new MeshPhysicalMaterial({ color: '#6a3c20', clearcoat: 0.5, clearcoatRoughness: 0.28 });
-  applyPbr(walnutMat, woodUrl, { normalStrength: 3, roughness: [0.4, 0.7], anisotropy: an });
-  const mouldMat = new MeshPhysicalMaterial({ color: '#a8643a', clearcoat: 0.6, clearcoatRoughness: 0.22 });
-  applyPbr(mouldMat, woodUrl, { normalStrength: 2, roughness: [0.35, 0.6], anisotropy: an });
-  const darkWalnut = new MeshPhysicalMaterial({ color: '#2a160c', roughness: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.3 });
+  const wainMat = new MeshPhysicalMaterial({ color: '#ffffff', clearcoat: 0.12, clearcoatRoughness: 0.55, specularIntensity: 0.6 });
+  applyPbr(wainMat, wainscotUrl, { normalStrength: 2.2, soften: 1, roughness: [0.55, 0.85], anisotropy: an });
+  const walnutMat = new MeshPhysicalMaterial({ color: '#6a3c20', clearcoat: 0.12, clearcoatRoughness: 0.55, specularIntensity: 0.6 });
+  applyPbr(walnutMat, woodUrl, { normalStrength: 1.2, soften: 2, roughness: [0.55, 0.82], anisotropy: an });
+  const mouldMat = new MeshPhysicalMaterial({ color: '#a8643a', clearcoat: 0.15, clearcoatRoughness: 0.5, specularIntensity: 0.6 });
+  applyPbr(mouldMat, woodUrl, { normalStrength: 1, soften: 2, roughness: [0.5, 0.78], anisotropy: an });
+  const darkWalnut = new MeshPhysicalMaterial({ color: '#2a160c', roughness: 0.65, clearcoat: 0.1, clearcoatRoughness: 0.55 });
   const floorMat = new MeshStandardMaterial({ color: '#8a7a74' });
-  applyPbr(floorMat, woodUrl, { normalStrength: 2.5, roughness: [0.4, 0.8], anisotropy: an });
+  applyPbr(floorMat, woodUrl, { normalStrength: 1.2, soften: 2, roughness: [0.55, 0.85], anisotropy: an });
   // Varnished wood: grain in the base layer, a glossy clearcoat on top.
-  const deskMat = new MeshPhysicalMaterial({ color: '#ffffff', clearcoat: 0.45, clearcoatRoughness: 0.22, envMapIntensity: 1.0 });
-  applyPbr(deskMat, woodUrl, { normalStrength: 3, roughness: [0.35, 0.72], anisotropy: an });
+  const deskMat = new MeshPhysicalMaterial({ color: '#ffffff', clearcoat: 0.15, clearcoatRoughness: 0.5, specularIntensity: 0.6, envMapIntensity: 0.8 });
+  applyPbr(deskMat, woodUrl, { normalStrength: 1.2, soften: 2, roughness: [0.52, 0.82], anisotropy: an });
   // The desktop itself: old walnut planks with ring stains, scratches and worn varnish.
-  const deskTopMat = new MeshPhysicalMaterial({ color: '#f4e6dc', clearcoat: 0.4, clearcoatRoughness: 0.28, envMapIntensity: 1.0 });
-  applyPbr(deskTopMat, desktopUrl, { normalStrength: 4, roughness: [0.3, 0.75], anisotropy: an, repeat: [0.62, 1.24] });
-  const shelfMat = new MeshPhysicalMaterial({ color: '#d8c0a8', clearcoat: 0.3, clearcoatRoughness: 0.3 });
-  applyPbr(shelfMat, woodUrl, { normalStrength: 3, roughness: [0.4, 0.75], anisotropy: an });
+  // Oiled, worn finish: a faint satin sheen where hands rub, dry and matte in the scratches.
+  const deskTopMat = new MeshPhysicalMaterial({ color: '#f4e6dc', clearcoat: 0.18, clearcoatRoughness: 0.45, specularIntensity: 0.65, envMapIntensity: 0.8 });
+  applyPbr(deskTopMat, desktopUrl, { normalStrength: 2.2, roughness: [0.5, 0.88], anisotropy: an, repeat: [0.62, 1.24] });
+  const shelfMat = new MeshPhysicalMaterial({ color: '#d8c0a8', clearcoat: 0.1, clearcoatRoughness: 0.55, specularIntensity: 0.6 });
+  applyPbr(shelfMat, woodUrl, { normalStrength: 1.2, soften: 2, roughness: [0.55, 0.85], anisotropy: an });
   const frameMat = new MeshPhysicalMaterial({ color: palette.windowFrame, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.35 });
 
   const { wallZ, leftX, rightX, height, window: win } = ROOM;

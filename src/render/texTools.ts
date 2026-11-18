@@ -7,6 +7,8 @@ const loader = new TextureLoader();
 export interface PbrOptions {
   /** Height-from-luminance strength for the normal map. */
   normalStrength?: number;
+  /** Extra blur passes before deriving normals: >0 gives soft pores instead of embossed grain lines. */
+  soften?: number;
   /** Roughness range mapped from (inverted) luminance: dark grooves rougher. */
   roughness?: [number, number];
   repeat?: [number, number];
@@ -67,6 +69,17 @@ function deriveMaps(img: HTMLImageElement, opts: PbrOptions): { normal: CanvasTe
       let s = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += lum[((y + dy + h) % h) * w + ((x + dx + w) % w)];
       blur[y * w + x] = s / 9;
+    }
+  }
+  // Optional extra softening (box blur passes) so colour edges don't read as sharp ridges.
+  for (let pass = 0; pass < (opts.soften ?? 0); pass++) {
+    const tmp = blur.slice();
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let s2 = 0;
+        for (let d = -2; d <= 2; d++) s2 += tmp[y * w + ((x + d + w) % w)] + tmp[((y + d + h) % h) * w + x];
+        blur[y * w + x] = s2 / 10;
+      }
     }
   }
   let min = 1;

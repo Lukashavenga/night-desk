@@ -66,8 +66,8 @@ function frameMaterial(style: FrameStyle): MeshStandardMaterial {
     return new MeshPhysicalMaterial({ color: '#b88c48', metalness: 0.7, roughness: 0.46, vertexColors: true, clearcoat: 0.15 });
   }
   if (style === 'black') return new MeshPhysicalMaterial({ color: '#1a1614', roughness: 0.35, clearcoat: 0.5, vertexColors: true });
-  const m = new MeshPhysicalMaterial({ color: '#8a5634', clearcoat: 0.6, clearcoatRoughness: 0.22, vertexColors: true });
-  if (!woodTex) woodTex = applyPbr(m, woodUrl, { normalStrength: 2, roughness: [0.35, 0.6] });
+  const m = new MeshPhysicalMaterial({ color: '#8a5634', clearcoat: 0.2, clearcoatRoughness: 0.45, specularIntensity: 0.6, vertexColors: true });
+  if (!woodTex) woodTex = applyPbr(m, woodUrl, { normalStrength: 0.8, soften: 2, roughness: [0.5, 0.75] });
   else m.map = woodTex;
   woodTex.wrapS = woodTex.wrapT = RepeatWrapping;
   return m;
