@@ -752,8 +752,36 @@ function bezelMaterial(seed: number, ow: number, oh: number, sw: number, sh: num
     const s = 0.0002 + rnd() * 0.0006;
     p.a.fillRect(rnd() * ow, hy + sh + rnd() * hy * 0.7, s, s);
   }
-  scuffs(p, ow, oh, 3);
-  scratches(p, ow, oh, 3);
+  // Wear only where the bezel is (most of the canvas is the tube hole), and running along the
+  // band: a long scratch straight across a 2 cm band reads as a mould seam, not wear.
+  const band = (): [number, number, number] => {
+    const side = Math.floor(rnd() * 4);
+    if (side < 2) return [rnd() * ow, side ? oh - rnd() * hy : rnd() * hy, (rnd() - 0.5) * 0.5];
+    return [side === 2 ? rnd() * hx : ow - rnd() * hx, rnd() * oh, Math.PI / 2 + (rnd() - 0.5) * 0.5];
+  };
+  for (let i = 0; i < 3; i++) {
+    const [x, y] = band();
+    scuffs(p, ow, oh, 1, [x - 0.01, y - 0.004, 0.02, 0.008]);
+  }
+  for (let i = 0; i < 4; i++) {
+    const [x, y, ang] = band();
+    const len = 0.008 + rnd() * 0.03;
+    const dx = Math.cos(ang) * len / 2;
+    const dy = Math.sin(ang) * len / 2;
+    const w = 0.0003 + rnd() * 0.0004;
+    for (const [c, style, lw] of [[p.a, `rgba(205,198,186,${0.16 + rnd() * 0.16})`, w], [p.h, 'rgba(0,0,0,0.45)', w], [p.r, 'rgba(255,255,255,0.3)', w * 1.5]] as const) {
+      c.strokeStyle = style;
+      c.lineWidth = lw;
+      c.beginPath();
+      c.moveTo(x - dx, y - dy);
+      c.quadraticCurveTo(x + dy * 0.2, y - dx * 0.2, x + dx, y + dy);
+      c.stroke();
+    }
+  }
+  // The lip by the glass gets wiped: a touch glossier than the rest of the moulding.
+  p.r.strokeStyle = 'rgba(0,0,0,0.18)';
+  p.r.lineWidth = Math.min(hx, hy) * 0.35;
+  p.r.strokeRect(hx, hy, sw, sh);
   edgeChips(p, ow, oh, 4, 0.8);
   if (crackCorner) {
     const sx = crackCorner[1] === 'l' ? -1 : 1;
@@ -783,10 +811,7 @@ function bezelMaterial(seed: number, ow: number, oh: number, sw: number, sh: num
 
 function caseMaterial(variant: CrtVariant): MeshPhysicalMaterial {
   const b = BASE[variant];
-  const m = new MeshPhysicalMaterial({ color: '#ffffff', roughness: 1, clearcoat: b.coat, clearcoatRoughness: 1 });
-  // The violet set is translucent 90s grape plastic with its works visible inside.
-  if (variant === 'violet') grapeCase(m);
-  return m;
+  return new MeshPhysicalMaterial({ color: '#ffffff', roughness: 1, clearcoat: b.coat, clearcoatRoughness: 1 });
 }
 
 const ventMat = new MeshStandardMaterial({ color: '#0b0a09', roughness: 0.9 });
@@ -914,6 +939,20 @@ export function plateTexture(name: string): CanvasTexture {
   return tex;
 }
 
+/**
+ * Extrude UVs as a straight front projection (x, y), for the bevel and walls too. The default
+ * generator maps side walls to (x or y, 1 - z), which for a shallow bezel lands far outside the
+ * wear texture and smears its edge row into streaks across the lip.
+ */
+const planarUv = {
+  generateTopUV(_g: ExtrudeGeometry, v: number[], a: number, b: number, c: number): Vector2[] {
+    return [a, b, c].map((i) => new Vector2(v[i * 3], v[i * 3 + 1]));
+  },
+  generateSideWallUV(_g: ExtrudeGeometry, v: number[], a: number, b: number, c: number, d: number): Vector2[] {
+    return [a, b, c, d].map((i) => new Vector2(v[i * 3], v[i * 3 + 1]));
+  },
+};
+
 function roundedRect(s: Shape, x: number, y: number, w: number, h: number, r: number): Shape {
   s.moveTo(x + r, y);
   s.lineTo(x + w - r, y);
@@ -962,8 +1001,8 @@ export interface CrtBuild {
   glass: Mesh;
   sticky: Mesh;
   plate: Mesh<PlaneGeometry, MeshStandardMaterial>;
-  powerLed: Mesh<BoxGeometry, MeshBasicMaterial>;
-  hddLed: Mesh<BoxGeometry, MeshBasicMaterial>;
+  powerLed: Mesh<BufferGeometry, MeshBasicMaterial>;
+  hddLed: Mesh<BufferGeometry, MeshBasicMaterial>;
   caseHeight: number;
   caseDepth: number;
 }
@@ -1001,9 +1040,10 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   housing.position.set(0, 0.002, -shellD + 0.001);
   g.add(shell, housing);
   if (variant === 'violet') {
+    // Translucent 90s grape plastic with its works visible inside (see crtInternals.ts).
     translucentCaseMesh(housing);
     translucentCaseMesh(shell);
-    g.add(crtInternals({ caseW, caseH, depth, shellD, sw, sh, sx, chin }));
+    grapeCase(mat, g, [shell, housing], crtInternals({ caseW, caseH, depth, shellD, sw, sh, sx, chin }));
   }
 
   // Vent slots on top of the housing.
@@ -1024,7 +1064,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   outer.holes.push(roundedRect(new Shape(), -sw / 2, -sh / 2, sw, sh, sw * 0.07));
   // Seeded wear: one set has a cracked bezel corner, a few carry sticker residue.
   const crackCorner: FrontInfo['crackCorner'] = seed === 4 ? 'tl' : undefined;
-  const bezel = new Mesh(new ExtrudeGeometry(outer, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.004, bevelSegments: 3, curveSegments: 10 }), bezelMaterial(seed, ow, oh, sw, sh, crackCorner));
+  const bezel = new Mesh(new ExtrudeGeometry(outer, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.004, bevelSegments: 3, curveSegments: 10, UVGenerator: planarUv }), bezelMaterial(seed, ow, oh, sw, sh, crackCorner));
   bezel.position.set(sx, chin + sh / 2, 0);
   bezel.receiveShadow = true;
 
@@ -1040,9 +1080,15 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   // Chin details per model.
   const plate = new Mesh(new PlaneGeometry(sw * 0.4, sw * 0.08), new MeshStandardMaterial({ roughness: 0.35, metalness: 0.25 }));
   plate.name = `plate_${id}`;
-  const ledGeo = new BoxGeometry(0.008, 0.004, 0.003);
+  // Indicator LEDs: a rounded lens standing a hair proud of a dark collar set into the plastic.
+  const ledGeo = new RoundedBoxGeometry(0.0072, 0.0034, 0.003, 2, 0.0012);
   const powerLed = new Mesh(ledGeo, new MeshBasicMaterial({ color: '#40ff70', toneMapped: false }));
   const hddLed = new Mesh(ledGeo, new MeshBasicMaterial({ color: '#ffa020', toneMapped: false }));
+  for (const led of [powerLed, hddLed]) {
+    const collar = new Mesh(new RoundedBoxGeometry(0.0098, 0.006, 0.002, 2, 0.0015), ventMat);
+    collar.position.z = -0.0011;
+    led.add(collar);
+  }
   const touches: { x: number; y: number; r: number }[] = [];
   let sideVents: SideInfo['sideVents'];
   const knob = (x: number, y: number, rad: number) => {
@@ -1064,24 +1110,28 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       knob(px, chin + sh * 0.95, panelW * 0.22);
       knob(px, chin + sh * 0.95 - panelW * 0.55, panelW * 0.17);
       touches.push({ x: px, y: chin * 0.5, r: panelW * 0.3 });
-      for (let i = 0; i < 4; i++) {
+      // Three channel buttons, then the indicator LEDs in the fourth slot (power over standby).
+      for (let i = 0; i < 3; i++) {
         const b = new Mesh(new BoxGeometry(panelW * 0.14, chin * 0.22, 0.006), knobMat);
         b.position.set(px - panelW * 0.3 + i * panelW * 0.2, chin * 0.5, 0.003);
         g.add(b);
       }
       plate.position.set(sx, chin * 0.5, 0.0015);
-      powerLed.position.set(caseW / 2 - 0.02, chin * 0.5, 0.0015);
-      hddLed.position.set(caseW / 2 - 0.035, chin * 0.5, 0.0015);
+      powerLed.position.set(px + panelW * 0.3, chin * 0.5 + 0.0045, 0.0015);
+      hddLed.position.set(px + panelW * 0.3, chin * 0.5 - 0.0045, 0.0015);
       break;
     }
     case 'portable': {
-      // Carry handle on top and a speaker grille under the screen.
-      const handle = shadowed(new Mesh(new TorusGeometry(caseW * 0.3, 0.008, 10, 28, Math.PI), new MeshStandardMaterial({ color: '#1c1a18', roughness: 0.5 })));
-      handle.position.set(0, caseH - 0.002, -shellD * 0.5);
+      // Carry handle pivoting on the case sides, folded back and down onto the housing (the set
+      // carries the plank, so an upright handle would punch through it), and a speaker grille.
+      const pivotY = caseH - 0.024;
+      const handle = shadowed(new Mesh(new TorusGeometry(caseW / 2 + 0.005, 0.0065, 10, 36, Math.PI), new MeshStandardMaterial({ color: '#1c1a18', roughness: 0.5 })));
+      handle.position.set(0, pivotY, -shellD * 0.5);
+      handle.rotation.x = -(Math.PI / 2 + 0.3);
       g.add(handle);
       for (const side of [-1, 1]) {
-        const lug = new Mesh(new BoxGeometry(0.018, 0.02, 0.026), knobMat);
-        lug.position.set(side * caseW * 0.3, caseH + 0.004, -shellD * 0.5);
+        const lug = new Mesh(new CylinderGeometry(0.011, 0.011, 0.007, 20).rotateZ(Math.PI / 2), knobMat);
+        lug.position.set(side * (caseW / 2 + 0.0035), pivotY, -shellD * 0.5);
         g.add(lug);
       }
       const grille = new Mesh(new PlaneGeometry(sw * 0.44, chin * 0.55), grilleMaterial());
