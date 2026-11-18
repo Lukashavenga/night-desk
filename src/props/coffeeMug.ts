@@ -412,12 +412,21 @@ function glazeSurface(): { surf: CanvasTexture; bump: CanvasTexture } {
     ctx.translate(x, y);
     ctx.rotate(a);
     // Whorl ridges: concentric rough ellipses, faded toward the edge of the print.
-    for (let k = 1; k <= 9; k++) {
-      ctx.strokeStyle = `rgba(0,${150 - k * 9},0,${0.5 - k * 0.04})`;
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.ellipse(r() * 0.8, r() * 0.8, k * 1.3 * s, k * 1.8 * s, 0, 0, Math.PI * 2);
-      ctx.stroke();
+    // A soft greasy smudge with broken ridge fragments: reads as a print in the highlight, not a target.
+    const sm = ctx.createRadialGradient(0, 0, 0, 0, 0, 14 * s);
+    sm.addColorStop(0, 'rgba(0,95,0,0.55)');
+    sm.addColorStop(1, 'rgba(0,95,0,0)');
+    ctx.fillStyle = sm;
+    ctx.fillRect(-16 * s, -20 * s, 32 * s, 40 * s);
+    ctx.lineWidth = 0.8;
+    for (let k = 2; k <= 9; k++) {
+      ctx.strokeStyle = `rgba(0,${120 - k * 6},0,${0.22 - k * 0.018})`;
+      for (let seg = 0; seg < 5; seg++) {
+        const a0 = r() * Math.PI * 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, k * 1.3 * s, k * 1.8 * s, 0, a0, a0 + 0.5 + r() * 0.8);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   };

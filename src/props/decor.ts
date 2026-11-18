@@ -1,8 +1,8 @@
 import {
   AdditiveBlending, BoxGeometry, ExtrudeGeometry, Shape, SpotLight, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
   Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
-  MeshStandardMaterial, Path, PlaneGeometry, PointLight, Points, PointsMaterial, SRGBColorSpace, SphereGeometry,
-  TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3,
+  MeshStandardMaterial, PlaneGeometry, PointLight, Points, PointsMaterial, SRGBColorSpace, SphereGeometry,
+  RepeatWrapping, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import booksUrl from '../../assets/textures/books.jpg';
@@ -12,7 +12,7 @@ import { mechanicalKeyboard } from './keyboard';
 import { orchid, pothos } from './plants';
 import { mugWithSteam } from './coffeeMug';
 import { blob } from './contactShadows';
-import { agedBrass, oiledWood, woodify } from '../render/woodTex';
+import { agedBrass, mergeWood, oiledWood, woodify } from '../render/woodTex';
 import type { SkyState } from '../time/skyState';
 
 const loader = new TextureLoader();
@@ -197,6 +197,34 @@ function waxGlowTexture(): CanvasTexture {
   return t;
 }
 
+/** Wax surface: soft low-frequency mottling and faint vertical pour streaks (also used as a gentle bump). */
+function waxTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgb(236,236,236)';
+  ctx.fillRect(0, 0, 256, 256);
+  let sd = 11;
+  const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 90; i++) {
+    const x = r() * 256, y = r() * 256, rad = 12 + r() * 40;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    const l = r() > 0.5 ? 255 : 200;
+    g.addColorStop(0, `rgba(${l},${l},${l - 8},0.22)`);
+    g.addColorStop(1, `rgba(${l},${l},${l - 8},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  for (let i = 0; i < 70; i++) {
+    ctx.fillStyle = `rgba(${r() > 0.5 ? '255,255,250' : '190,185,170'},${0.05 + r() * 0.08})`;
+    ctx.fillRect(r() * 256, 0, 1 + r() * 2.5, 256);
+  }
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.wrapS = t.wrapT = RepeatWrapping;
+  return t;
+}
+
 /** Teardrop flame with a blue root, a hot white-yellow core and an orange tip (vertex coloured). */
 function flameGeometry(h: number, r: number): BufferGeometry {
   const pts: Vector2[] = [];
@@ -244,32 +272,53 @@ function candle(): { group: Group; update(t: number): void } {
   loop.castShadow = true;
   const tab = new Mesh(white(new BoxGeometry(0.012, 0.0022, 0.009)), brass);
   tab.position.set(0.0595, 0.0074, 0);
+  loop.receiveShadow = tab.receiveShadow = true;
   g.add(loop, tab);
 
   const R = 0.03;
   const H = 0.118; // rim height above the saucer floor
   const base = 0.0042;
   const rimDrop = (a: number) => 0.0075 * (0.5 + 0.5 * Math.sin(a + 0.9)) + 0.0016 * Math.sin(a * 5 + 1.3);
+  const waxTex = waxTexture();
   const wax = new MeshPhysicalMaterial({
-    color: '#efe2c6', roughness: 0.62, sheen: 0.5, sheenColor: '#ffd2a0', sheenRoughness: 0.6, specularIntensity: 0.35,
+    // A shade below white so the flame-lit side never clips; soft broad sheen, slight mottled relief.
+    color: '#dccaa8', map: waxTex, bumpMap: waxTex, bumpScale: 1.1, roughness: 0.6, sheen: 0.5, sheenColor: '#ffd2a0', sheenRoughness: 0.6, specularIntensity: 0.35,
     emissive: '#ff9440', emissiveMap: waxGlowTexture(), emissiveIntensity: 0.75,
   });
   // Body: a lathe whose UV.y is height (for the glow map), wobbling a little around and with a melted, uneven rim.
+  // The wax runs are sculpted into the same surface (no separate meshes, so no seams or hard edges): each is a
+  // rounded ridge from the lip down, narrowing as it goes, with a fat bead where it stopped.
   const prof: Vector2[] = [new Vector2(0, 0), new Vector2(R * 0.97, 0), new Vector2(R, 0.002)];
-  for (let i = 1; i <= 16; i++) prof.push(new Vector2(R, 0.002 + (i / 16) * (H - 0.008)));
+  for (let i = 1; i <= 64; i++) prof.push(new Vector2(R, 0.002 + (i / 64) * (H - 0.008)));
   prof.push(new Vector2(R * 0.995, H - 0.003), new Vector2(R * 0.96, H - 0.0005), new Vector2(R * 0.9, H - 0.0015), new Vector2(R * 0.84, H - 0.006), new Vector2(R * 0.8, H - 0.0095), new Vector2(R * 0.79, H - 0.019));
-  const body = new LatheGeometry(prof, 40);
+  const body = new LatheGeometry(prof, 128);
+  // [angle (atan2(z, x)), length]; two runs reached the saucer.
+  const runs: [number, number][] = [[1.3, 0.034], [0.35, 0.06], [-0.4, 0.022], [-1.3, H - 0.004], [2.6, 0.045], [-2.4, 0.016], [3.05, H - 0.01]];
+  const angDist = (x: number, y: number) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y)));
   {
     const p = body.attributes.position;
     const uv = body.attributes.uv;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       const a = Math.atan2(z, x);
+      const rad = Math.hypot(x, z);
       const rim = Math.max(0, (y - (H - 0.03)) / 0.03);
       // Rim burnt lower on one side (the draught from the window), slight bulges down the wall.
-      const outer = Math.min(1, Math.max(0, (Math.hypot(x, z) - R * 0.82) / (R * 0.14)));
+      const outer = Math.min(1, Math.max(0, (rad - R * 0.82) / (R * 0.14)));
       const dy = -rim * rim * rimDrop(a) * (0.3 + 0.7 * outer);
-      const rr = 1 + 0.012 * Math.sin(a * 3 + y * 40) * Math.min(1, y / 0.02);
+      let rr = 1 + 0.012 * Math.sin(a * 3 + y * 40) * Math.min(1, y / 0.02);
+      if (rad > R * 0.97) {
+        const top = H - 0.002 - rimDrop(a);
+        for (const [ra, len] of runs) {
+          const t = (top - y) / len; // 0 at the lip, 1 at the end of the run
+          if (t < -0.05 || t > 1.08) continue;
+          const width = 0.0026 * (1 - 0.35 * Math.min(1, Math.max(0, t))) + 0.0012 * Math.exp(-(((t - 0.95) / 0.07) ** 2));
+          const across = Math.exp(-(((angDist(a, ra) * R) / width) ** 2));
+          const along = Math.min(1, Math.max(0, (t + 0.05) / 0.1)) * (1 - Math.min(1, Math.max(0, (t - 1) / 0.08)));
+          const height = 0.0013 * (1 - 0.3 * t) + 0.0013 * Math.exp(-(((t - 0.95) / 0.06) ** 2));
+          rr += (height * across * along) / R;
+        }
+      }
       p.setXYZ(i, x * rr, y + dy, z * rr);
       uv.setY(i, (y + dy) / H);
     }
@@ -285,28 +334,9 @@ function candle(): { group: Group; update(t: number): void } {
     color: '#f4e4c0', roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.04, emissive: '#ffa050', emissiveIntensity: 0.9,
   }));
   pool.position.y = base + H - 0.0165;
+  pool.receiveShadow = true;
   g.add(pool);
-  // Wax runs: tapered lathe drops flattened against the wall, a bead at the bottom of each.
-  const runs: [number, number][] = [[0.3, 0.034], [1.25, 0.06], [2.0, 0.022], [2.9, H - 0.004], [3.7, 0.045], [4.6, 0.016], [5.4, H - 0.01]];
   const tmpGeo: BufferGeometry[] = [];
-  for (const [a, len] of runs) {
-    const w = 0.0048 + (len > 0.1 ? 0.0014 : 0);
-    const pts: Vector2[] = [];
-    for (let i = 0; i <= 10; i++) {
-      const k = i / 10;
-      pts.push(new Vector2(w * (0.85 - 0.3 * k) + w * 0.6 * Math.exp(-(((k - 0.92) / 0.08) ** 2)), -k * len));
-    }
-    pts.push(new Vector2(0, -len - w * 0.4));
-    pts.unshift(new Vector2(0, 0.001));
-    const drop = new LatheGeometry(pts, 10);
-    drop.scale(1, 1, 0.8); // a rounded bead of wax on the wall
-    drop.translate(0, 0, R - 0.0004);
-    // Rim height at this angle so the run starts at the lip.
-    const top = H - 0.0015 - rimDrop(Math.PI / 2 - a);
-    drop.translate(0, base + top, 0);
-    drop.rotateY(a);
-    tmpGeo.push(drop);
-  }
   // Two runs reached the saucer: a soft puddle around the foot.
   const puddle = new LatheGeometry([[0, 0.0026], [R + 0.004, 0.0021], [R + 0.0075, 0.0011], [R + 0.0088, 0]].map(([x, y]) => new Vector2(x, y)), 36);
   {
@@ -328,6 +358,7 @@ function candle(): { group: Group; update(t: number): void } {
   runsGeo.setAttribute('uv', new BufferAttribute(new Float32Array(runsGeo.attributes.position.count * 2).map((_, i) => (i % 2 ? runsGeo.attributes.position.getY(i >> 1) / H : 0)), 2));
   const runsMesh = new Mesh(runsGeo, wax);
   runsMesh.castShadow = true;
+  runsMesh.receiveShadow = true;
   g.add(runsMesh);
   // Wick: curled over and blackened, a glowing ember at the tip.
   const wickCurve = new CatmullRomCurve3([new Vector3(0, 0, 0), new Vector3(0, 0.006, 0), new Vector3(0.0012, 0.0105, 0), new Vector3(0.0032, 0.0122, 0)]);
@@ -413,20 +444,28 @@ function books(): Group {
 /** Wooden desk frame with a photo, leaning on its easel stand. */
 function photoFrame(url: string, w = 0.13, h = 0.18): Group {
   const g = new Group();
-  // Walnut moulding: one mitred, round-profiled extrusion with the rebate opening as its hole.
+  // Walnut moulding: four mitred, round-profiled sticks, each with its grain running along its own length.
   const wood = oiledWood({ roughness: 0.8, bevel: 0.0008, wear: 0.0012 });
   const b = 0.014;
   const bev = 0.0028;
-  const outer = new Shape();
-  outer.moveTo(-w / 2 + bev, -h / 2 + bev).lineTo(w / 2 - bev, -h / 2 + bev).lineTo(w / 2 - bev, h / 2 - bev).lineTo(-w / 2 + bev, h / 2 - bev).closePath();
-  const hole = new Path();
-  const iw = w / 2 - b - bev;
-  const ih = h / 2 - b - bev;
-  hole.moveTo(-iw, -ih).lineTo(-iw, ih).lineTo(iw, ih).lineTo(iw, -ih).closePath();
-  outer.holes.push(hole);
-  const moulding = new ExtrudeGeometry(outer, { depth: 0.011 - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 3, curveSegments: 1 });
-  moulding.translate(0, 0, -0.0055 + bev);
-  const frame = new Mesh(woodify(moulding, '#9a7a62'), wood);
+  const stick = (outerLen: number): ExtrudeGeometry => {
+    const innerLen = outerLen - 2 * b;
+    const sh = new Shape();
+    // Trapezoid (u along the stick, v from the inner to the outer edge), inset by the bevel; 45 degree mitred ends.
+    const xi = innerLen / 2 - bev * 0.414;
+    const xo = outerLen / 2 - bev * 2.414;
+    sh.moveTo(-xi, bev).lineTo(xi, bev).lineTo(xo, b - bev).lineTo(-xo, b - bev).closePath();
+    const geo = new ExtrudeGeometry(sh, { depth: 0.011 - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 3, curveSegments: 1 });
+    geo.translate(0, 0, -0.0055 + bev);
+    return geo;
+  };
+  const pieces = [
+    stick(w).translate(0, h / 2 - b, 0),
+    stick(w).rotateZ(Math.PI).translate(0, -(h / 2 - b), 0),
+    stick(h).rotateZ(-Math.PI / 2).translate(w / 2 - b, 0, 0),
+    stick(h).rotateZ(Math.PI / 2).translate(-(w / 2 - b), 0, 0),
+  ].map((geo, i) => woodify(geo, i % 2 ? '#a08066' : '#9a7a62', [2.6, 2.6]));
+  const frame = new Mesh(mergeWood(pieces), wood);
   frame.castShadow = true;
   frame.receiveShadow = true;
   g.add(frame);
@@ -465,13 +504,14 @@ function photoFrame(url: string, w = 0.13, h = 0.18): Group {
   // Hardboard back with a strut: hinged at the top, kicked out behind.
   const back = new Mesh(new BoxGeometry(ow + 0.008, oh + 0.008, 0.0025), new MeshStandardMaterial({ color: '#4a3526', roughness: 0.9 }));
   back.position.z = -0.0045;
+  photo.receiveShadow = back.receiveShadow = true;
   g.add(matBoard, photo, glass, back);
   const strutLen = h * 0.695;
   const strut = new Mesh(new BoxGeometry(0.022, strutLen, 0.003), back.material);
   strut.geometry.translate(0, -strutLen / 2, 0);
   strut.position.set(0, h * 0.18, -0.0065);
   strut.rotation.x = 0.42;
-  strut.castShadow = true;
+  strut.castShadow = strut.receiveShadow = true;
   g.add(strut);
   g.rotation.x = -0.18;
   // Bottom front arris resting on the desk.

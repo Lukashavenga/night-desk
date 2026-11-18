@@ -582,6 +582,8 @@ export function cassettes(): Group {
   loose.position.set(-0.006, 2 * T + 0.006, 0.004);
   loose.rotation.y = 0.16;
   g.add(loose);
+  // Labels, J-cards and screws take shadows from the tape above them and from the neighbours.
+  g.traverse((o) => { if ((o as Mesh).isMesh && !((o as Mesh).material as Material).transparent) o.receiveShadow = true; });
   g.name = 'cassettes';
   return g;
 }

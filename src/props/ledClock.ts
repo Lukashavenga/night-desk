@@ -37,7 +37,8 @@ export class LedClock {
     const bodyGeo = new ExtrudeGeometry(side, { depth: W - 2 * bev, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 3, curveSegments: 1 });
     bodyGeo.translate(0, 0, -(W - 2 * bev) / 2);
     bodyGeo.rotateY(Math.PI / 2); // extrusion runs along x; profile u maps to -z, so the slant (negative u) faces front
-    const body = new Mesh(woodify(bodyGeo, '#8a6a56'), oiledWood({ roughness: 0.78, bevel: 0.0015, wear: 0.002 }));
+    // Mid walnut (not near-black) with grain scaled to the size of the piece.
+    const body = new Mesh(woodify(bodyGeo, '#c09a80', [2.6, 2.6]), oiledWood({ roughness: 0.78, bevel: 0.0015, wear: 0.002 }));
     body.castShadow = true;
     body.receiveShadow = true;
     // Smoked acrylic window set into the slanted front; the digits sit just behind it.
@@ -55,18 +56,21 @@ export class LedClock {
     // Thin dark bezel frame where the acrylic meets the wood.
     const bezel = new Mesh(new PlaneGeometry(0.17, 0.066), new MeshStandardMaterial({ color: '#0d0a08', roughness: 0.6 }));
     bezel.position.z = 0.0001;
+    bezel.receiveShadow = acrylic.receiveShadow = true;
     front.add(bezel, face, acrylic);
     // Two set buttons on top and rubber feet underneath.
     const metal = new MeshStandardMaterial({ color: '#b9b2a6', metalness: 1, roughness: 0.32 });
     for (const x of [0.055, 0.072]) {
       const btn = new Mesh(new CylinderGeometry(0.0035, 0.0038, 0.0022, 16), metal);
       btn.position.set(x, H + 0.0009, -0.012);
+      btn.castShadow = btn.receiveShadow = true;
       this.group.add(btn);
     }
     const rubber = new MeshStandardMaterial({ color: '#111', roughness: 0.9 });
     for (const [x, z] of [[-0.08, 0.02], [0.08, 0.02], [-0.08, -0.02], [0.08, -0.02]]) {
       const foot = new Mesh(new CylinderGeometry(0.0045, 0.0045, 0.0016, 12), rubber);
       foot.position.set(x, 0.0008, z);
+      foot.receiveShadow = true;
       this.group.add(foot);
     }
     body.position.y = 0.0016;
@@ -77,7 +81,7 @@ export class LedClock {
       new Vector3(0.1, 0.0022, -0.13), new Vector3(0.09, 0.0022, -0.22), new Vector3(0.05, 0.0022, -0.32), new Vector3(0.03, 0.0022, -0.42),
     ]);
     const cable = new Mesh(new TubeGeometry(lead, 60, 0.0018, 6, false), new MeshStandardMaterial({ color: '#16130f', roughness: 0.55 }));
-    cable.castShadow = true;
+    cable.castShadow = cable.receiveShadow = true;
     const plug = new Mesh(new BoxGeometry(0.008, 0.005, 0.012), new MeshStandardMaterial({ color: '#1b1814', roughness: 0.5 }));
     plug.position.set(0.06, 0.012, -Dp / 2 - 0.004);
     this.group.add(body, front, cable, plug);

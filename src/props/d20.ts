@@ -90,12 +90,21 @@ const COLS = 5;
 const ROWS = 4;
 
 /** Atlas of the 20 face numbers (gold on deep red resin), one triangle per cell. */
-function numberAtlas(): CanvasTexture {
+function numberAtlas(): { map: CanvasTexture; bump: CanvasTexture } {
   const cell = 160;
   const c = document.createElement('canvas');
   c.width = cell * COLS;
   c.height = cell * ROWS;
   const ctx = c.getContext('2d')!;
+  // Bump canvas: numbers cut into the resin (dark = lower), with a soft shoulder from a slight blur.
+  const bc = document.createElement('canvas');
+  bc.width = c.width;
+  bc.height = c.height;
+  const bx = bc.getContext('2d')!;
+  bx.fillStyle = '#ffffff';
+  bx.fillRect(0, 0, bc.width, bc.height);
+  bx.filter = 'blur(1.5px)';
+  bx.fillStyle = '#202020';
   const g = ctx.createRadialGradient(c.width / 2, c.height / 2, 0, c.width / 2, c.height / 2, c.width * 0.7);
   g.addColorStop(0, '#b8121e');
   g.addColorStop(1, '#6a0810');
@@ -116,11 +125,17 @@ function numberAtlas(): CanvasTexture {
     const label = String(i + 1) + (i + 1 === 6 || i + 1 === 9 ? '.' : '');
     ctx.strokeText(label, x + cell / 2, y + cell * 0.6);
     ctx.fillText(label, x + cell / 2, y + cell * 0.6);
+    bx.font = ctx.font;
+    bx.textAlign = 'center';
+    bx.textBaseline = 'middle';
+    bx.fillText(label, x + cell / 2, y + cell * 0.6);
   }
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   t.anisotropy = 8;
-  return t;
+  const bump = new CanvasTexture(bc);
+  bump.anisotropy = 8;
+  return { map: t, bump };
 }
 
 /**
@@ -182,8 +197,9 @@ export class D20 {
     }
     const rounded = roundedD20(normals, radius * 0.7947, faceUvs, corners, 16);
     geo.dispose();
+    const atlas = numberAtlas();
     this.baseMat = new MeshPhysicalMaterial({
-      map: numberAtlas(), roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.06, sheen: 0.3, sheenColor: '#ff6060',
+      map: atlas.map, bumpMap: atlas.bump, bumpScale: 1.6, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.06, sheen: 0.3, sheenColor: '#ff6060',
       emissive: '#3a0004', emissiveIntensity: 0.4,
     });
     this.mesh = new Mesh(rounded.geo, this.baseMat);

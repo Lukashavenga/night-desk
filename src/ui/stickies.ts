@@ -163,9 +163,11 @@ function ballpoint(): Group {
   plunger.position.x = 0.131;
   // Wire clip: a flat strip along the top, standing off the barrel, with a little ball at the end.
   const clip = new Mesh(new BoxGeometry(0.034, 0.0008, 0.0024), chrome);
-  clip.position.set(0.106, R + 0.0011, 0);
+  clip.position.set(0.106, R + 0.0006, 0);
   const clipBall = new Mesh(new SphereGeometry(0.0013, 10, 8), chrome);
   clipBall.position.set(0.0895, R + 0.0006, 0);
+  for (const m of [tip, gripSleeve, ring, plunger, clip, clipBall]) m.castShadow = m.receiveShadow = true;
+  body.receiveShadow = true;
   g.add(tip, gripSleeve, ring, plunger, clip, clipBall);
   // The clip makes the pen roll onto its side a little.
   g.rotation.x = 0.35;
@@ -306,7 +308,7 @@ export class Stickies {
       sheet.position.y = H + 0.0002 + i * 0.00012;
       sheet.rotation.y = (i - 1) * 0.006;
       sheet.receiveShadow = true;
-      if (i === 2) sheet.castShadow = true;
+      sheet.castShadow = i === 2;
       this.pad.add(sheet);
     }
     const pen = ballpoint();
