@@ -217,6 +217,7 @@ async function main(): Promise<void> {
   };
   frameCam();
   if (params.has('still')) hero.drift = hero.homeDrift = 0;
+  else hero.attachParallax(renderer.domElement); // the view leans toward the cursor (or device tilt)
   if (!camId) fromHash();
 
   addEventListener('resize', () => {
@@ -241,6 +242,7 @@ async function main(): Promise<void> {
     const date = time.now();
     updateSkyState(sky, date);
     room.applySky(sky);
+    hero.overlay = codex.isOpen;
     hero.update(t);
     // God rays only while the sun is up and roughly ahead of the camera.
     const sunAhead = Math.max(0, -sky.sunDir.z) * Math.max(0, Math.min(1, (sky.sunAltDeg + 1.5) / 4));
