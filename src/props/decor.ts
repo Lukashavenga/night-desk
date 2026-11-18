@@ -107,12 +107,10 @@ function fairyLights(): { group: Group; update(t: number, boost: number): void }
     base.push(new Color(i % 5 === 2 ? '#ffaa9e' : i % 7 === 4 ? '#ffb47e' : '#ffd8a8'));
   }
   g.add(sockets, globes, halo);
-  // Two soft lights so the string actually warms the wall.
-  for (const k of [0.2, 0.7]) {
-    const l = new PointLight('#ffcb98', 0.75, 2.4, 1.6);
-    l.position.copy(curve.getPointAt(k)).add(new Vector3(0, -0.06, 0.12));
-    g.add(l);
-  }
+  // One soft light so the string actually warms the wall (each extra light costs every shader).
+  const fairyGlow = new PointLight('#ffcb98', 1.3, 3.2, 1.6);
+  fairyGlow.position.copy(curve.getPointAt(0.45)).add(new Vector3(0, -0.08, 0.14));
+  g.add(fairyGlow);
   const c = new Color();
   return {
     group: g,
@@ -148,8 +146,9 @@ function neonSign(): { group: Group; update(t: number): void; buzz(now: number):
   const glowStrip = new Mesh(new BoxGeometry(L - 0.04, 0.006, 0.012), mat);
   glowStrip.position.set(0, -0.026, 0.012);
   g.add(glowStrip);
-  const lights = [-0.16, 0.16].map((x) => {
-    const l = new SpotLight('#ffbc5e', 1.0, 1.8, 1.0, 1, 1.4);
+  // One wide spot washes the print (was two narrow ones; fewer lights = lighter shaders).
+  const lights = [0].map((x) => {
+    const l = new SpotLight('#ffbc5e', 1.8, 1.8, 1.15, 1, 1.4);
     l.position.set(x, -0.03, 0.06);
     l.target.position.set(x, -0.4, -0.05);
     g.add(l, l.target);
@@ -163,7 +162,7 @@ function neonSign(): { group: Group; update(t: number): void; buzz(now: number):
       if (t > flickerUntil + 8 && Math.random() < 0.001) flickerUntil = t + 0.35 + Math.random() * 0.3;
       const on = t < flickerUntil ? (Math.random() > 0.5 ? 1 : 0.35) : 1;
       mat.color.copy(base).multiplyScalar(on);
-      for (const l of lights) l.intensity = 1.0 * on;
+      for (const l of lights) l.intensity = 1.8 * on;
     },
     buzz(now) {
       flickerUntil = now + 0.7;

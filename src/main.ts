@@ -207,6 +207,11 @@ async function main(): Promise<void> {
     scene.environment = envRT.texture;
   };
   scene.environmentIntensity = 0.85;
+  // Give every material its env map *before* anything renders: otherwise the first frame compiles
+  // ~100 programs without IBL, then the env lands and they all recompile with it (doubling load).
+  // The placeholder has the same PMREM size as the real one, so the programs stay valid.
+  envRT = pmrem.fromCubemap(cubeRT.texture);
+  scene.environment = envRT.texture;
 
   if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __room: room, __sky: sky, __time: time, __weather: weather, __hero: hero, __d20: d20, __viking: viking, __stickies: stickies, __renderer: renderer });
 
@@ -227,6 +232,10 @@ async function main(): Promise<void> {
     hero.fitAspect(w / h);
     frameCam();
   });
+
+  // Compile every program up front, in parallel where the driver supports it
+  // (KHR_parallel_shader_compile), instead of one blocking compile per material on first draw.
+  await renderer.compileAsync(scene, hero.camera, scene).catch(() => undefined);
 
   const stats = params.has('stats') ? createStats() : undefined;
   const timer = new Timer();

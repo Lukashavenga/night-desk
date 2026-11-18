@@ -13,7 +13,7 @@ await cdp.send('Profiler.start');
 const t0 = Date.now();
 await page.goto('http://localhost:5293/?still&weather=partly&time=16:08', { timeout: 300000 });
 await page.waitForFunction(() => window.__sceneReady === true, null, { timeout: 300000 });
-console.log('ready ms', Date.now() - t0);
+console.log('ready ms', Date.now() - t0, JSON.stringify(await page.evaluate(() => { const r = window.__renderer; const ps = r.info.programs ?? []; const lights = []; window.__scene.traverse((o) => { if (o.isLight) lights.push(o.type + (o.castShadow ? '*' : '')); }); const c = {}; lights.forEach((l) => (c[l] = (c[l] ?? 0) + 1)); return { programs: ps.length, lights: c }; })));
 const { profile } = await cdp.send('Profiler.stop');
 const self = new Map();
 const dt = profile.timeDeltas; const counts = new Map();

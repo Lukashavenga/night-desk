@@ -1,8 +1,20 @@
 import {
-  CanvasTexture, NoColorSpace, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, type MeshStandardMaterial, type Texture,
+  CanvasTexture, DataTexture, NoColorSpace, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector2, type MeshStandardMaterial, type Texture,
 } from 'three';
 
 const loader = new TextureLoader();
+
+/** 1×1 stand-ins so materials compile with their final defines before the photos have loaded. */
+const flatNormal = (() => {
+  const t = new DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+})();
+const whiteRough = (() => {
+  const t = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+})();
 
 export interface PbrOptions {
   /** Height-from-luminance strength for the normal map. */
@@ -31,14 +43,16 @@ export function applyPbr(mat: MeshStandardMaterial, url: string, opts: PbrOption
       tex.repeat.copy(map.repeat);
       tex.anisotropy = map.anisotropy;
     }
+    // Swap in the real maps: same defines as the placeholders, so no shader recompile.
     mat.normalMap = normal;
-    mat.normalScale = new Vector2(1, 1);
-    if (opts.roughness) {
-      mat.roughnessMap = rough;
-      mat.roughness = 1;
-    }
-    mat.needsUpdate = true;
+    if (opts.roughness) mat.roughnessMap = rough;
   });
+  mat.normalMap = flatNormal;
+  mat.normalScale = new Vector2(1, 1);
+  if (opts.roughness) {
+    mat.roughnessMap = whiteRough;
+    mat.roughness = 1;
+  }
   map.colorSpace = SRGBColorSpace;
   map.anisotropy = opts.anisotropy ?? 8;
   map.wrapS = map.wrapT = RepeatWrapping;

@@ -519,14 +519,14 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const curtains = buildCurtains(win, wallZ);
   g.add(curtains.group);
 
-  // Warm LED strips under the shelf boards.
+  // Warm LED strips under the shelf boards; one shared light between them.
+  const shelfLight = new PointLight(palette.shelfGlow, 0.85, 1.9, 2);
+  shelfLight.position.set((rx0 + rx1) / 2 - 0.1, (ROOM.shelfLow + ROOM.shelfHigh) / 2 - 0.05, wallZ + sd - 0.05);
+  g.add(shelfLight);
   for (const y of [ROOM.shelfLow, ROOM.shelfHigh]) {
     const strip = new Mesh(new BoxGeometry(rx1 - rx0 - 0.04, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffe090').multiplyScalar(1.15), toneMapped: false }));
     strip.position.set((rx0 + rx1) / 2, y - 0.033, wallZ + sd - 0.04);
     g.add(strip);
-    const l = new PointLight(palette.shelfGlow, 0.5, 1.3, 2);
-    l.position.set((rx0 + rx1) / 2 - 0.1, y - 0.06, wallZ + sd - 0.05);
-    g.add(l);
   }
 
   // Old-school AO decals: soft dark gradients where surfaces meet.
@@ -599,13 +599,11 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const floorBounce = new PointLight('#ffad78', 0, 2.8, 1.5);
   floorBounce.position.set(-0.1, 0.3, 0.95);
   floorBounce.name = 'bounce_floor';
-  const roomBounce = new PointLight('#ffa66a', 0, 2.2, 1.6);
-  roomBounce.position.set(0.55, 1.05, 2.75);
+  // Room + crown bounce share one light, high and behind the camera (one fewer light in every shader).
+  const roomBounce = new PointLight('#ffaa72', 0, 3.6, 1.4);
+  roomBounce.position.set(0.35, height - 0.7, 1.9);
   roomBounce.name = 'bounce_room';
-  const crownGlow = new PointLight('#ffb27a', 0, 2.8, 1.6);
-  crownGlow.position.set(0.15, height - 0.32, wallZ + 0.55);
-  crownGlow.name = 'bounce_crown';
-  g.add(floorBounce, roomBounce, crownGlow);
+  g.add(floorBounce, roomBounce);
 
   const tmpC = new Color();
   const lampC = new Color(palette.lamp);
@@ -630,7 +628,9 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       sun.position.copy(sunTarget).addScaledVector(s.sunDir, 9);
       sun.color.copy(s.sunColor);
       sun.intensity = up ? s.sunIntensity * (1 - s.cloud * 0.75) * 1.7 : 0;
-      sun.castShadow = up;
+      // castShadow stays on: toggling it changes the shadow-light count and recompiles every shader.
+      sun.shadow.autoUpdate = up; // but skip re-rendering its shadow map while the sun is down
+      if (up) sun.shadow.needsUpdate = true;
       hemi.color.copy(s.zenith).lerp(s.horizon, 0.5).lerp(lampC, 0.28).lerp(duskC, 0.42 + 0.2 * s.night);
       hemi.intensity = 0.42 + s.ambient * 0.45;
       key.color.copy(tmpC.copy(s.horizon).lerp(lampC, 0.55)).lerp(lampC, s.night);
@@ -638,8 +638,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       // Bounce rises as the daylight goes, so the low walnut never sinks to black.
       const lampK = lampOn ? 1 : 0.35;
       floorBounce.intensity = (0.35 + 2.1 * s.night) * lampK;
-      roomBounce.intensity = (0.15 + 0.9 * s.night) * lampK;
-      crownGlow.intensity = 0.3 + 1.7 * s.night;
+      roomBounce.intensity = (0.35 + 2.0 * s.night) * (0.6 + 0.4 * lampK);
     },
   };
 }
