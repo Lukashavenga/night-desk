@@ -142,10 +142,10 @@ export class VibeScreen implements ScreenSource {
     // Glitch schedule: short VHS tears, occasionally a bigger channel-flip with static + OSD.
     if (t > this.nextGlitch) {
       this.flipEvery++;
-      const big = this.flipEvery % 4 === 0 || Math.random() < 0.12;
-      this.glitchPeak = big ? 1 : 0.35 + Math.random() * 0.3;
+      const big = this.flipEvery % 3 === 0;
+      this.glitchPeak = big ? 0.8 : 0.18 + Math.random() * 0.17;
       this.glitchEnd = t + (big ? 0.45 : 0.12 + Math.random() * 0.25);
-      this.nextGlitch = t + 6 + Math.random() * 12;
+      this.nextGlitch = t + 16 + Math.random() * 20; // rare, gentle tears; flips stay the event
       if (big) {
         this.osdUntil = t + 3.5;
         // Channel flip: switch to the next artwork mid-static.

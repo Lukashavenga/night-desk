@@ -165,10 +165,10 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2, 
         float lineAA = 1.0 - smoothstep(0.3, 0.6, fwidth(ly));
         beam = mix(1.0, beam, lineAA * 0.9);
 
-        // Heavy scanlines: ~3.4px per line at the current view, snapped to octaves of 48 lines and
+        // Heavy scanlines: ~4.6px per line at the current view, snapped to octaves of 48 lines and
         // crossfaded, so the lines stay locked to the picture while the camera zooms.
         if (uScanStrength > 0.0) {
-          float target = max(uScanPx / 3.4, 40.0);
+          float target = max(uScanPx / 4.6, 40.0); // ~4.6px lines: coarse enough not to crawl/moire under camera drift
           float oct = log2(target / 48.0);
           float o0 = floor(oct);
           float n0 = 48.0 * exp2(o0);
@@ -187,7 +187,8 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2, 
         float pulse = uPulse * (0.5 + 0.5 * sin(t * 4.2));
         float roll = fract(suv.y * 0.5 - t * 0.09 + uSeed);
         float rollBand = smoothstep(0.0, 0.04, roll) * smoothstep(0.1, 0.04, roll);
-        float flicker = 0.975 + 0.025 * sin(t * 59.0 + uSeed * 9.0);
+        // Slow, gentle mains breathing (a 59 Hz term aliased against 60 fps into visible pulsing).
+        float flicker = 0.988 + 0.012 * sin(t * 1.3 + uSeed * 9.0);
         float grain = (hash(vUv * uTexSize + fract(t * 7.0) * 91.0) - 0.5) * 0.05;
 
         // Rolling hum bar: a broad soft dark band crawling up the picture (heavy-scan tubes only).

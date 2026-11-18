@@ -393,7 +393,8 @@ export function mechanicalKeyboard(): Keyboard {
   const blast = beadBlast();
   blast.repeat.set(30, 30);
   const alu = new MeshPhysicalMaterial({
-    vertexColors: true, metalness: 0.7, roughness: 0.55, roughnessMap: blast, clearcoat: 0.15, clearcoatRoughness: 0.35,
+    // Bead-blasted, no clearcoat: a sharp coat glint on the thin chamfer crawls (flickers) under camera drift.
+    vertexColors: true, metalness: 0.65, roughness: 0.68, roughnessMap: blast, specularIntensity: 0.7,
   });
   const caseMesh = new Mesh(caseGeo, alu);
   caseMesh.castShadow = true;
@@ -447,10 +448,12 @@ export function mechanicalKeyboard(): Keyboard {
   const ledMat = new MeshBasicMaterial({
     color: backlight.clone(), map: ledGlow(centers.map((c) => [c.x, c.z]), width, depth), transparent: true,
     blending: AdditiveBlending, depthWrite: false, toneMapped: false,
+    // Lift it off the plate in depth too: 0.2 mm is below depth precision at this range (z-fighting).
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
   });
   const leds = new Mesh(new PlaneGeometry(width, depth), ledMat);
   leds.rotation.x = -Math.PI / 2;
-  leds.position.y = 0.0002;
+  leds.position.y = 0.0006;
   deck.add(leds);
 
   // Switch housings (smoky, lit from inside) and stems: two instanced draws.
@@ -485,7 +488,7 @@ export function mechanicalKeyboard(): Keyboard {
 
   // Caps: one merged mesh, legends + shine-through + skirt bleed.
   const capsMat = new MeshPhysicalMaterial({
-    map, roughness: 0.58, specularIntensity: 0.6, sheen: 0.25, sheenRoughness: 0.6, sheenColor: '#ffffff',
+    map, roughness: 0.64, specularIntensity: 0.5, sheen: 0.1, sheenRoughness: 0.75, sheenColor: '#ffffff',
     emissiveMap: glow, emissive: backlight.clone(), emissiveIntensity: 1.5,
   });
   const bleedColor = { value: backlight.clone().multiplyScalar(0.6) };

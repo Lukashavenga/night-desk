@@ -52,8 +52,10 @@ function dither(): DataTexture {
 }
 
 /** Translucent case pieces: drawn before other see-through bits, half-shadow casters. */
-export function translucentCaseMesh(m: Mesh): void {
-  m.renderOrder = -1;
+export function translucentCaseMesh(m: Mesh, order = -1): void {
+  // A fixed draw order per layer: with depthWrite off, letting the sorter pick by distance makes the
+  // shell and housing swap order as the camera drifts, which pops the blend (visible flicker).
+  m.renderOrder = order;
   m.customDepthMaterial = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, alphaMap: dither(), alphaTest: 0.5 });
   m.customDistanceMaterial = new MeshDistanceMaterial({ alphaMap: dither(), alphaTest: 0.5 });
 }
