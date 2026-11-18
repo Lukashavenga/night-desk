@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#030a08" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="NIGHT//DESK — the Project Board as a retro CRT task board." />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Night Desk" />
+    <link rel="manifest" href="./board.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./board-icon.svg" />
+    <link rel="apple-touch-icon" href="./board-icon-180.png" />
+    <title>NIGHT//DESK · Board</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #030a08; overscroll-behavior: none; }
+      /* Shown until the board mounts (the module script replaces it). */
+      #boot { position: fixed; inset: 0; display: grid; place-items: center; color: #5ff0b0; font: 15px ui-monospace, monospace; letter-spacing: 0.12em; }
+    </style>
+  </head>
+  <body>
+    <div id="boot">NIGHT//DESK…</div>
+    <script type="module" src="/src/boardApp.ts"></script>
+  </body>
+</html>

@@ -393,7 +393,7 @@ try {
   const m = await boot({ width: 390, height: 844 });
   const overflow = () => m.page.evaluate(() => document.scrollingElement.scrollWidth > innerWidth + 1 || document.querySelector('.tm-desktop').scrollWidth > document.querySelector('.tm-desktop').clientWidth + 1);
   ok(!(await overflow()), 'no horizontal overflow');
-  ok((await m.page.evaluate(() => document.querySelector('.tm-realm').getBoundingClientRect().height)) > 100, 'banner visible');
+  ok(!(await m.page.isVisible('.tm-taskbar')) && (await m.page.isVisible('.tm-mbtn.power')), 'command line folded away, exit still on the desk');
   for (const v of ['scrolls', 'inbox', 'vault', 'usage', 'quests']) {
     await m.page.click(`.tm-railbtn[data-view="${v}"]`);
     await wait(m.page, 250);
@@ -406,13 +406,20 @@ try {
   ok(r.width >= 389 && r.left <= 1, 'modal is full-screen');
   await m.page.click('.tm-modal [data-act="close-modal"]');
   await wait(m.page);
-  await m.page.click('[data-task="ledger"]');
-  await wait(m.page, 600);
-  await m.page.click('[data-win="omen"] [data-wctl="min"]');
-  await wait(m.page, 600);
-  await m.page.click('[data-task="omen"]');
-  await wait(m.page, 600);
-  ok(await m.page.isVisible('[data-win="omen"]'), 'icon taskbar restores windows');
+  // The banner and side windows live in the WORLD tab, as folding sections.
+  await m.page.click('.tm-railbtn[data-world]');
+  await wait(m.page, 400);
+  ok((await m.page.evaluate(() => document.querySelector('.tm-realm').getBoundingClientRect().height)) > 100 && !(await m.page.isVisible('.tm-main')), 'world tab: banner, no quest window');
+  await m.page.click('[data-fold="omen"]');
+  await wait(m.page, 300);
+  ok(!(await m.page.isVisible('[data-win="omen"] .tm-sidebody')), 'world tab: sections fold');
+  await m.page.click('[data-fold="omen"]');
+  await wait(m.page, 300);
+  ok(await m.page.isVisible('[data-win="omen"] .tm-sidebody'), 'world tab: sections unfold');
+  await m.page.click('[data-act="cmd"]');
+  await run(m.page, 'go scrolls');
+  await wait(m.page, 300);
+  ok((await m.page.getAttribute('.tm-tab.on', 'data-view')) === 'scrolls' && (await m.page.isVisible('.tm-main')), '>_ command line works from the world tab');
   await m.ctx.close();
 } catch (e) {
   failures.push(`crashed: ${e.message.split('\n')[0]}`);
