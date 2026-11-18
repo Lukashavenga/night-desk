@@ -15,7 +15,7 @@ import { framedArt } from '../props/frames';
 import { buildCurtains } from '../props/curtains';
 import { applyPbr, gradientTexture } from '../render/texTools';
 import { mergeWood, oiledWood, woodBoard } from '../render/woodTex';
-import { limewashMaps } from '../render/limewashTex';
+import { damaskWall } from '../render/damaskWall';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildDeskBase } from './deskBase';
@@ -66,82 +66,6 @@ function box(w: number, h: number, d: number, mat: MeshStandardMaterial, x: numb
   m.receiveShadow = true;
   if (name) m.name = name;
   return m;
-}
-
-/**
- * Hand-troweled limewash wall. The procedural tile (limewashMaps) is sampled twice, at two scales, and the two
- * are blended by world-space noise so the repeat never lines up across the wall; a macro layer adds patchy
- * tone and hue drift, corners and the ceiling line go darker, and the CRT stack has left a faint warm soot
- * plume above it. Lighting gets a gentle grazing-angle lift so the chalk reads soft and velvety under the lamp.
- * One material, one fixed program key.
- */
-function limewashWall(mat: MeshStandardMaterial, anisotropy: number): void {
-  const maps = limewashMaps(anisotropy);
-  mat.map = maps.map;
-  mat.normalMap = maps.normalMap;
-  mat.normalScale = new Vector2(0.75, 0.75);
-  mat.roughnessMap = maps.roughnessMap;
-  mat.roughness = 1;
-  const { leftX, rightX, height, wallZ } = ROOM;
-  const f = (v: number) => v.toFixed(3);
-  mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLwPos;\nvarying vec3 vLwN;')
-      .replace('#include <project_vertex>', `#include <project_vertex>
-vLwPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-vLwN = normalize(mat3(modelMatrix) * objectNormal);`);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>
-varying vec3 vLwPos;
-varying vec3 vLwN;
-float lwHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float lwNoise(vec2 p) {
-  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(lwHash(i), lwHash(i + vec2(1, 0)), f.x), mix(lwHash(i + vec2(0, 1)), lwHash(i + vec2(1, 1)), f.x), f.y);
-}
-// Wall-plane coords in metres: x along the back wall, z along the side walls.
-vec2 lwQ() { return vec2(vLwPos.x + vLwPos.z, vLwPos.y); }
-float lwBlend() {
-  vec2 q = lwQ();
-  float n = lwNoise(q * 0.9 + 3.1) * 0.65 + lwNoise(q * 2.3 + 8.7) * 0.35;
-  return smoothstep(0.35, 0.65, n);
-}
-// The tile at two scales and offsets, blended by world noise: breaks up the repeat.
-vec4 lwTex(sampler2D t, vec2 uv) {
-  return mix(texture2D(t, uv), texture2D(t, uv * 0.618 + vec2(0.37, 0.71)), lwBlend());
-}`)
-      .replace('vec4 sampledDiffuseColor = texture2D( map, vMapUv );', `vec4 sampledDiffuseColor = lwTex( map, vMapUv );
-{
-  vec2 q = lwQ();
-  // Macro tone: broad patchy coats, a little hue drift between bluer and more olive passes.
-  float m = lwNoise(q * 0.55 + 1.7) * 0.55 + lwNoise(q * 1.4 + 5.2) * 0.3 + lwNoise(q * 3.6 + 9.4) * 0.15;
-  float hue = lwNoise(q * 0.8 + 21.0);
-  sampledDiffuseColor.rgb *= 0.8 + 0.42 * m;
-  sampledDiffuseColor.rgb *= mix(vec3(0.94, 1.0, 1.06), vec3(1.07, 1.02, 0.86), hue);
-  // Corners, ceiling line and floor: dust and less light reaching in.
-  float back = abs(vLwN.z);
-  float dEdge = mix(vLwPos.z - (${f(wallZ)}), min(vLwPos.x - (${f(leftX)}), ${f(rightX)} - vLwPos.x), back);
-  float ao = 1.0 - 0.42 * exp(-max(dEdge, 0.0) / 0.22);
-  ao *= 1.0 - 0.3 * exp(-max(${f(height)} - vLwPos.y, 0.0) / 0.35);
-  // Smoke and soot drifting up from the warm CRT stack, darker and browner close to the tubes.
-  vec2 pl = (vec2(vLwPos.x, vLwPos.y) - vec2(0.08, 1.95)) / vec2(0.95, 0.5);
-  float plume = exp(-dot(pl, pl)) * back * (0.75 + 0.5 * lwNoise(q * 2.2 + 4.0));
-  sampledDiffuseColor.rgb *= ao * (1.0 - 0.2 * plume);
-  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, sampledDiffuseColor.rgb * vec3(1.08, 0.98, 0.82), plume * 0.6);
-}`);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz', 'vec3 mapN = lwTex( normalMap, vNormalMapUv ).xyz')
-      .replace('vec4 texelRoughness = texture2D( roughnessMap, vRoughnessMapUv );', 'vec4 texelRoughness = lwTex( roughnessMap, vRoughnessMapUv );')
-      // Velvet: chalk scatters light back at grazing angles, so lit areas get a soft rim instead of a hard falloff.
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-{
-  float nv = saturate(dot(normal, geometryViewDir));
-  float fuzz = pow(1.0 - nv, 2.5);
-  reflectedLight.directDiffuse *= 1.0 + 0.45 * fuzz;
-  reflectedLight.indirectDiffuse *= 1.0 + 0.2 * fuzz;
-}`);
-  };
-  mat.customProgramCacheKey = () => 'limewashWall';
 }
 
 /**
@@ -232,9 +156,9 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const wallMat = new MeshStandardMaterial({ color: '#f0dde6' });
   applyPbr(wallMat, wallUrl, { normalStrength: 4, roughness: [0.78, 0.98], anisotropy: an });
   // Back wall: dark tongue-and-groove paneling, satin finish.
-  // Deep moss-green chalk paint above, walnut raised-panel wainscot below.
+  // Bottle-green flocked fleur-de-lis damask paper above, walnut raised-panel wainscot below.
   const panelMat = new MeshStandardMaterial({ color: '#ffffff' });
-  limewashWall(panelMat, an);
+  damaskWall(panelMat, an, ROOM);
   const wainMat = new MeshPhysicalMaterial({ color: '#ffffff', clearcoat: 0.12, clearcoatRoughness: 0.55, specularIntensity: 0.6 });
   applyPbr(wainMat, wainscotUrl, { normalStrength: 2.2, soften: 1, roughness: [0.55, 0.85], anisotropy: an });
   const walnutMat = new MeshPhysicalMaterial({ color: '#6a3c20', clearcoat: 0.12, clearcoatRoughness: 0.55, specularIntensity: 0.6 });
