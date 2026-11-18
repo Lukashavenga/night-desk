@@ -68,10 +68,14 @@ export class Water {
             // Sun glitter path
             vec3 H = normalize(uSunDir - V);
             float spec = pow(max(dot(N, H), 0.0), 900.0) * smoothstep(-0.02, 0.05, uSunDir.y);
+            // Only glitter where the mirror actually sees open sky: houses hide the low sun.
+            vec3 skyR = skyGradient(reflect(V, vec3(0.0, 1.0, 0.0)));
+            float open = clamp(dot(refl, vec3(0.3, 0.59, 0.11)) / max(dot(skyR, vec3(0.3, 0.59, 0.11)), 1e-3), 0.0, 1.0);
+            spec *= smoothstep(0.55, 0.9, open);
             col += uSunColor * spec * 40.0;
             // Haze toward the horizon
-            float fog = 1.0 - exp(-dist * 0.004);
-            col = mix(col, skyGradient(normalize(vec3(V.x, 0.02, V.z))) * 0.9, fog * 0.6);
+            float fog = 1.0 - exp(-dist * 0.0018);
+            col = mix(col, skyGradient(normalize(vec3(V.x, 0.02, V.z))) * 0.9, fog * 0.5);
             gl_FragColor = vec4(col, 1.0);
             #include <colorspace_fragment>
           }
