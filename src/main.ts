@@ -63,6 +63,7 @@ async function main(): Promise<void> {
   const room = buildRoom({ shadowMapSize: quality.shadowMapSize, anisotropy: quality.anisotropy });
   scene.add(room.group);
   const outside = buildOutside(scene, { reflectionSize: quality.reflection, reflectEvery: quality.reflectEvery });
+  weather.onChange((w) => outside.setWeather(w.kind));
 
   const hero = new HeroCamera(container.clientWidth / container.clientHeight);
   const post = createPost(renderer, scene, hero.camera, quality);

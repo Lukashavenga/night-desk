@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, Color, ConeGeometry,
+  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, ConeGeometry,
   CylinderGeometry, DoubleSide, ExtrudeGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
   MeshStandardMaterial, Object3D, PlaneGeometry, PointLight, Points, PointsMaterial, RepeatWrapping, SRGBColorSpace,
   Shape, SphereGeometry, TextureLoader, TorusGeometry, TubeGeometry, Vector3, type Material,
@@ -611,7 +611,7 @@ export function placeCrtTopProps(group: Group): void {
   };
   const c = topOf(0);
   const helmet = vikingHelmet();
-  helmet.position.set(c.x + 0.04, c.y, c.z);
+  helmet.position.set(c.x + 0.04, c.y - 0.03, c.z); // the monitor top crowns down toward the back
   helmet.rotation.y = 0.3;
   group.add(helmet);
   const r = topOf(2);
