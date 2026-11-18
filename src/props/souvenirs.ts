@@ -407,65 +407,7 @@ export function cassettes(): Group {
   return g;
 }
 
-/** A 90s two-button ball mouse in yellowed beige plastic, its cord snaking back to the CRTs. */
-export function mouse(): Group {
-  const g = new Group();
-  const plastic = new MeshPhysicalMaterial({ color: '#d8ccb0', roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.5 });
-  const geo = new SphereGeometry(1, 40, 24);
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    let y = p.getY(i);
-    const z = p.getZ(i);
-    y = y < 0 ? y * 0.15 : y * (0.75 + 0.25 * z); // flat underside, hump toward the palm (+z)
-    const w = 1 - 0.12 * Math.max(0, -z); // narrower at the button end
-    p.setXYZ(i, x * 0.031 * w, y * 0.026 + 0.004, z * 0.05);
-  }
-  geo.computeVertexNormals();
-  const body = new Mesh(geo, plastic);
-  body.castShadow = true;
-  body.receiveShadow = true;
-  g.add(body);
-  // Button split and the seam between the buttons and the palm rest.
-  const groove = new MeshStandardMaterial({ color: '#4a4236', roughness: 0.8 });
-  g.add(mesh(new BoxGeometry(0.0012, 0.004, 0.034), groove, 0, 0.0245, -0.03, false));
-  const seam = mesh(new BoxGeometry(0.05, 0.003, 0.0012), groove, 0, 0.0262, -0.012, false);
-  seam.rotation.x = 0.35;
-  g.add(seam);
-  // Cord out of the nose, across the mat and back toward the wall.
-  const cord = new CatmullRomCurve3([
-    new Vector3(0, 0.008, -0.05), new Vector3(0.004, 0.004, -0.08), new Vector3(-0.02, 0.003, -0.12),
-    new Vector3(-0.05, 0.003, -0.17), new Vector3(-0.03, 0.003, -0.24), new Vector3(0.02, 0.01, -0.32),
-  ]);
-  g.add(mesh(new TubeGeometry(cord, 60, 0.0018, 6, false), new MeshStandardMaterial({ color: '#cfc4a8', roughness: 0.6 }), 0, 0, 0));
-  g.name = 'mouse';
-  return g;
-}
-
-export function headphonesOnStand(): Group {
-  const g = new Group();
-  const metal = new MeshPhysicalMaterial({ color: '#2a2a30', roughness: 0.3, metalness: 0.8 });
-  const wood = new MeshPhysicalMaterial({ color: '#6a3f22', roughness: 0.4, clearcoat: 0.5 });
-  g.add(mesh(new CylinderGeometry(0.055, 0.06, 0.015, 32), wood, 0, 0.0075, 0));
-  g.add(mesh(new CylinderGeometry(0.006, 0.006, 0.24, 12), metal, 0, 0.135, 0));
-  const hanger = mesh(new CylinderGeometry(0.012, 0.012, 0.07, 16), wood, 0, 0.255, 0);
-  hanger.rotation.x = Math.PI / 2;
-  g.add(hanger);
-  const pad = new MeshPhysicalMaterial({ color: '#141418', roughness: 0.6, sheen: 0.5 });
-  const band = mesh(new TorusGeometry(0.075, 0.009, 12, 40, Math.PI), pad, 0, 0.198, 0);
-  g.add(band);
-  for (const s of [-1, 1]) {
-    const cup = mesh(new CylinderGeometry(0.042, 0.042, 0.03, 32), metal, s * 0.08, 0.19, 0);
-    cup.rotation.z = Math.PI / 2;
-    g.add(cup);
-    const cushion = mesh(new TorusGeometry(0.03, 0.012, 12, 28), pad, s * 0.064, 0.19, 0);
-    cushion.rotation.y = Math.PI / 2;
-    g.add(cushion);
-    g.add(mesh(new CylinderGeometry(0.03, 0.03, 0.002, 24), new MeshStandardMaterial({ color: '#b07a3a', metalness: 1, roughness: 0.35 }), s * 0.096, 0.19, 0, false).rotateZ(Math.PI / 2));
-  }
-  g.name = 'headphones';
-  return g;
-}
+import { headphonesOnStand, mouse } from './peripherals'; export { headphonesOnStand, mouse };
 
 /**
  * Celtic cloth draped over a CRT's top-left corner. Built in the CRT's local space
