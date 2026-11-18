@@ -1,4 +1,4 @@
-import { Color, Group, type Mesh, type MeshPhysicalMaterial, type Object3D } from 'three';
+import { Color, Group, Vector2, Vector3, type Camera, type Mesh, type MeshPhysicalMaterial, type Object3D, type PerspectiveCamera, type PlaneGeometry, type WebGLRenderer } from 'three';
 import type { Channel } from '../screens/channels';
 import { createCrtMaterial } from '../screens/crtMaterial';
 import type { ScreenSource } from '../screens/screens';
@@ -17,6 +17,37 @@ interface Monitor {
   /** Scene time at which the tube was powered, for the power-on animation. */
   poweredAt: number;
   hddUntil: number;
+  /** Resting glow; the focused tube is lifted above it so it reads up close. */
+  emissive: number;
+}
+
+/**
+ * Per-channel picture settings. The wall sits in a dim warm room, so tubes glow at well under
+ * full drive; 'scan' gives a tube heavy broadcast scanlines and a rolling hum bar.
+ */
+const PICTURE: Record<string, { emissive: number; scan: number }> = {
+  vibe: { emissive: 0.95, scan: 1 },
+  sky: { emissive: 1.0, scan: 0.6 },
+};
+const DEFAULT_PICTURE = { emissive: 1.05, scan: 0 };
+/** Glow multiplier for the zoomed-in tube. */
+const FOCUS_LIFT = 1.4;
+
+const _p = new Vector3();
+const _size = new Vector2();
+
+/** Keeps uScanPx = the tube's on-screen height in pixels, so heavy scanlines stay resolvable. */
+function trackScreenPx(screen: Mesh, u: ReturnType<typeof createCrtMaterial>['uniforms']): void {
+  const h = (screen.geometry as PlaneGeometry).parameters.height;
+  screen.onBeforeRender = (renderer: WebGLRenderer, _s, camera: Camera) => {
+    const cam = camera as PerspectiveCamera;
+    if (!cam.isPerspectiveCamera) return;
+    const target = renderer.getRenderTarget();
+    const viewH = target ? target.height : renderer.getDrawingBufferSize(_size).y;
+    screen.getWorldPosition(_p);
+    const dist = Math.max(0.05, _p.distanceTo(cam.position));
+    u.uScanPx.value = (h / (2 * dist * Math.tan((cam.fov * Math.PI) / 360))) * viewH * cam.zoom;
+  };
 }
 
 /** The CRT wall: one tube per channel. */
@@ -90,7 +121,10 @@ export class Monitors {
       const u = material.uniforms;
       u.uTint.value = new Color(ch.tint);
       u.uBrightness.value = 1;
-      u.uEmissive.value = ch.screen === 'vibe' ? 1.5 : 2.0;
+      const pic = PICTURE[ch.id] ?? DEFAULT_PICTURE;
+      u.uEmissive.value = pic.emissive;
+      u.uScanStrength.value = pic.scan;
+      trackScreenPx(build.screen, u);
       build.screen.material = material;
       build.sticky.visible = !!ch.sticky;
       build.plate.material.map = plateTexture(ch.name);
@@ -101,7 +135,7 @@ export class Monitors {
       this.group.add(build.group);
       this.dress?.(build, slot, i);
       // Stagger the power-on so the wall flickers to life one tube at a time.
-      this.monitors.set(ch.id, { channel: ch, slot, build, source, material, poweredAt: this.now + 0.25 + i * 0.18, hddUntil: 0 });
+      this.monitors.set(ch.id, { channel: ch, slot, build, source, material, poweredAt: this.now + 0.25 + i * 0.18, hddUntil: 0, emissive: pic.emissive });
     });
   }
 
@@ -123,7 +157,10 @@ export class Monitors {
       u.uPowerT.value = t - m.poweredAt;
       u.uGlitch.value = m.source.glitch;
       const glassMat = m.build.glass.material as MeshPhysicalMaterial;
-      const glassTarget = this.focusedId === m.channel.id ? 0 : 1;
+      const focused = this.focusedId === m.channel.id;
+      const glowTarget = m.emissive * (focused ? FOCUS_LIFT : 1);
+      u.uEmissive.value += (glowTarget - u.uEmissive.value) * Math.min(1, dt * 3);
+      const glassTarget = focused ? 0 : 1;
       glassMat.opacity += (glassTarget - glassMat.opacity) * Math.min(1, dt * 4);
       m.build.glass.visible = glassMat.opacity > 0.01;
       const hv = this.hoveredId === m.channel.id && !this.focusedId ? 1 : 0;
