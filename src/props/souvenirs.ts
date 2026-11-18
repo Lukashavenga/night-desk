@@ -4,7 +4,6 @@ import {
   MeshStandardMaterial, Object3D, PlaneGeometry, PointLight, Points, PointsMaterial, RepeatWrapping, SRGBColorSpace,
   Shape, SphereGeometry, TextureLoader, TorusGeometry, TubeGeometry, Vector3, type Material,
 } from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import clothUrl from '../../assets/textures/cloth.jpg';
 import knitUrl from '../../assets/textures/knit.jpg';
 import { crtDims, type Slot } from '../scene/layout';
@@ -339,112 +338,9 @@ export function snowGlobe(): { group: Group; update(t: number): void } {
 // ---------------------------------------------------------------------------
 // Desk clutter
 
-/** Maneki-neko that waves; click for a burst of luck. */
-export function luckyCat(fx: FloatText): { group: Group; paw: Group; click(now: number): void; update(t: number): void } {
-  const g = new Group();
-  const white = new MeshPhysicalMaterial({ color: '#f6f2ea', roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
-  const red = new MeshPhysicalMaterial({ color: '#c8202a', roughness: 0.3, clearcoat: 1 });
-  const gold = new MeshPhysicalMaterial({ color: '#e0b040', metalness: 1, roughness: 0.25 });
-  const black = new MeshStandardMaterial({ color: '#111', roughness: 0.3 });
-  const pink = new MeshStandardMaterial({ color: '#f29aa0', roughness: 0.5 });
-  g.add(mesh(new RoundedBoxGeometry(0.075, 0.012, 0.06, 3, 0.005), red, 0, 0.006, 0));
-  const body = mesh(new SphereGeometry(0.03, 24, 16), white, 0, 0.042, 0);
-  body.scale.set(1, 1.15, 0.9);
-  g.add(body);
-  g.add(mesh(new SphereGeometry(0.027, 24, 16), white, 0, 0.088, 0.004));
-  for (const s of [-1, 1]) {
-    const ear = mesh(new ConeGeometry(0.009, 0.016, 12), white, s * 0.016, 0.112, 0.002);
-    ear.rotation.z = -s * 0.35;
-    g.add(ear);
-    g.add(mesh(new ConeGeometry(0.005, 0.009, 10), pink, s * 0.016, 0.111, 0.006, false).rotateZ(-s * 0.35));
-    const eye = mesh(new CapsuleGeometry(0.002, 0.005, 4, 8), black, s * 0.01, 0.092, 0.027, false);
-    eye.rotation.z = Math.PI / 2;
-    g.add(eye);
-    g.add(mesh(new BoxGeometry(0.012, 0.0008, 0.001), black, s * 0.02, 0.083, 0.027, false).rotateZ(s * 0.15));
-  }
-  g.add(mesh(new SphereGeometry(0.0025, 8, 6), pink, 0, 0.085, 0.03, false));
-  g.add(mesh(new TorusGeometry(0.02, 0.003, 8, 24), red, 0, 0.068, 0.004).rotateX(Math.PI / 2 - 0.2));
-  g.add(mesh(new SphereGeometry(0.005, 12, 8), gold, 0, 0.062, 0.024));
-  // Coin held in the lower paw
-  const coin = mesh(new CylinderGeometry(0.013, 0.013, 0.003, 20), gold, -0.012, 0.042, 0.03);
-  coin.rotation.x = Math.PI / 2 - 0.2;
-  g.add(coin);
-  // Waving paw on a pivot at the shoulder
-  const paw = new Group();
-  paw.position.set(0.024, 0.07, 0.006);
-  const arm = mesh(new CapsuleGeometry(0.008, 0.026, 6, 12), white, 0, 0.016, 0);
-  paw.add(arm);
-  paw.add(mesh(new SphereGeometry(0.004, 8, 6), pink, 0, 0.03, 0.007, false));
-  g.add(paw);
-  g.name = 'lucky_cat';
-  let fastUntil = 0;
-  return {
-    group: g,
-    paw,
-    click(now) {
-      fastUntil = now + 2.2;
-      fx.spawn('lucky!', g.localToWorld(new Vector3(0, 0.15, 0)), { color: '#ffd76a', now, size: 0.04 });
-    },
-    update(t) {
-      const fast = t < fastUntil;
-      paw.rotation.z = -0.25 + Math.sin(t * (fast ? 14 : 3)) * (fast ? 0.55 : 0.35);
-    },
-  };
-}
-
-/** A painted goblin miniature on a flocked base: hunched, big ears, spear and a little shield. */
-export function goblin(): Group {
-  const g = new Group();
-  const skin = new MeshPhysicalMaterial({ color: '#6a9a3a', roughness: 0.45, clearcoat: 0.2 });
-  const cloth = new MeshStandardMaterial({ color: '#6a4026', roughness: 0.85 });
-  const leather = new MeshStandardMaterial({ color: '#3a2416', roughness: 0.6 });
-  const steel = new MeshStandardMaterial({ color: '#aab0b8', metalness: 0.9, roughness: 0.3 });
-  // Base: black rim with static-grass flock and a pebble.
-  g.add(mesh(new CylinderGeometry(0.0165, 0.0175, 0.004, 24), new MeshPhysicalMaterial({ color: '#1a1816', roughness: 0.3, clearcoat: 0.6 }), 0, 0.002, 0));
-  g.add(mesh(new CylinderGeometry(0.0155, 0.0155, 0.0012, 24), new MeshStandardMaterial({ color: '#5a6a2a', roughness: 1 }), 0, 0.0045, 0, false));
-  g.add(mesh(new SphereGeometry(0.003, 8, 6), new MeshStandardMaterial({ color: '#7a7470', roughness: 0.9 }), -0.009, 0.005, 0.006, false));
-  // Bandy legs, loincloth, hunched torso, belt.
-  for (const sd of [-1, 1]) {
-    const leg = mesh(new CapsuleGeometry(0.0028, 0.011, 4, 8), skin, sd * 0.0045, 0.012, 0);
-    leg.rotation.z = sd * 0.25;
-    g.add(leg, mesh(new SphereGeometry(0.0034, 8, 6), skin, sd * 0.006, 0.0058, 0.002, false));
-  }
-  g.add(mesh(new CylinderGeometry(0.0072, 0.0085, 0.008, 12), cloth, 0, 0.02, 0));
-  const torso = mesh(new CapsuleGeometry(0.0068, 0.009, 6, 12), skin, 0, 0.03, 0.002);
-  torso.rotation.x = 0.35;
-  g.add(torso, mesh(new TorusGeometry(0.0074, 0.0013, 6, 16).rotateX(Math.PI / 2), leather, 0, 0.0245, 0.0005, false));
-  // Head: big skull, long nose, wide ears, yellow eyes, little fangs.
-  const head = new Group();
-  head.add(mesh(new SphereGeometry(0.0082, 16, 12), skin, 0, 0, 0));
-  const nose = mesh(new ConeGeometry(0.0024, 0.009, 8), skin, 0, -0.0015, 0.0085, false);
-  nose.rotation.x = Math.PI / 2 + 0.3;
-  head.add(nose);
-  for (const sd of [-1, 1]) {
-    const ear = mesh(new ConeGeometry(0.0034, 0.017, 8), skin, sd * 0.0125, 0.002, -0.001, false);
-    ear.rotation.z = sd * 1.25;
-    ear.scale.z = 0.4;
-    head.add(ear);
-    head.add(mesh(new SphereGeometry(0.0016, 8, 6), new MeshBasicMaterial({ color: new Color('#ffd23a').multiplyScalar(1.4), toneMapped: false }), sd * 0.0034, 0.0018, 0.0072, false));
-    head.add(mesh(new ConeGeometry(0.0007, 0.002, 4), new MeshStandardMaterial({ color: '#eee6cc' }), sd * 0.002, -0.005, 0.0068, false));
-  }
-  head.position.set(0, 0.043, 0.005);
-  head.rotation.x = 0.15;
-  g.add(head);
-  // Arms: spear in the right hand, round shield on the left.
-  const arm = mesh(new CapsuleGeometry(0.0022, 0.012, 4, 8), skin, 0.009, 0.031, 0.004);
-  arm.rotation.z = -0.5;
-  g.add(arm);
-  const spear = mesh(new CylinderGeometry(0.0008, 0.0008, 0.07, 6), new MeshStandardMaterial({ color: '#6a4a2a' }), 0.0125, 0.036, 0.006);
-  spear.rotation.z = -0.1;
-  g.add(spear, mesh(new ConeGeometry(0.0022, 0.009, 6), steel, 0.0161, 0.074, 0.006, false));
-  const shield = mesh(new CylinderGeometry(0.0085, 0.0085, 0.0016, 18).rotateX(Math.PI / 2), new MeshStandardMaterial({ color: '#7a2a1a', roughness: 0.6 }), -0.0105, 0.027, 0.006);
-  shield.rotation.y = -0.5;
-  g.add(shield);
-  const boss = mesh(new SphereGeometry(0.0022, 8, 6), steel, -0.012, 0.027, 0.0088, false);
-  g.add(boss);
-  g.name = 'goblin_mini';
-  return g;
-}
+// The lucky cat and the goblin miniature are sculpted in ./miniatures (kept in their own file).
+import { goblin, luckyCat } from './miniatures';
+export { goblin, luckyCat };
 
 export function rubberDuck(): Group {
   const g = new Group();
