@@ -541,9 +541,10 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const printW = 0.2;
   const printH = 0.3;
   const fb = 0.05;
-  const print = framedArt(paintingUrl, printW, printH, { style: 'gilt', moulding: fb, hangFrom: 2.56 - 1.9, relief: 2.2 });
+  // Hung on a pair of straight cords from the picture rail; the small black lich frame hangs between them above it.
+  const print = framedArt(paintingUrl, printW, printH, { style: 'gilt', moulding: fb, hangFrom: 2.56 - 1.9, cords: 'pair', relief: 2.2 });
   print.name = 'painting_knight';
-  print.position.set(0.66, 1.9, wallZ + 0.02);
+  print.position.set(0.66, 1.9, wallZ + 0.03);
   g.add(print);
   const brassP = new MeshPhysicalMaterial({ color: '#c8964a', roughness: 0.42, metalness: 1 });
   const picLight = new Mesh(new CylinderGeometry(0.011, 0.011, 0.15, 20), brassP);

@@ -167,7 +167,8 @@ vec4 atmos(vec3 P) {
   float w = sf3(vec2(P.x * 0.05 + uSkyTime * 0.16, P.y * 0.2 + P.z * 0.035 - uSkyTime * 0.03));
   float w2 = sf3(vec2(P.x * 0.018 - uSkyTime * 0.05, P.z * 0.045) + 9.0);
   float wisps = 0.25 + 1.6 * w * w2 * 1.8;
-  float haze = 0.0011 + uFog * 0.0038 + uRain * 0.0022;
+  // Clear-air extinction is light: ~5% over the 90 m to the far quay, so backlit brick keeps its contrast at sundown.
+  float haze = 0.0005 + uFog * 0.0042 + uRain * 0.0024;
   float od = outD * (haze * (0.85 + 0.3 * w2) + uMist * (0.012 + 0.004 * uFog) * hAvg * wisps);
   float T = exp(-od);
 
@@ -176,13 +177,16 @@ vec4 atmos(vec3 P) {
   float cosS = dot(Vn, uSunDir);
   float hg = 0.64 / pow(1.36 - 1.2 * cosS, 1.5) * 0.0796;
   float sunUp = smoothstep(-0.06, 0.04, uSunDir.y) * (1.0 - 0.8 * smoothstep(0.6, 1.0, uCloud));
-  col += uSunColor * sunUp * hg * (0.3 + 0.7 * sunRays(Vn) * rayStrength()) * 0.22;
+  col += uSunColor * sunUp * hg * (0.3 + 0.7 * sunRays(Vn) * rayStrength()) * 0.14;
   // Moonlight in the mist.
   float cosM = dot(Vn, uMoonDir);
   col += vec3(0.5, 0.56, 0.85) * uMoonLit * uMoonShow * 0.75 / pow(1.25 - cosM, 1.5) * 0.0796 * 0.012;
   // Street lamps glowing in low mist after dusk.
   float low = exp(-max(P.y - uQuayLevel - 1.0, 0.0) / 4.0);
   col += vec3(1.0, 0.55, 0.24) * uCity * low * (0.03 + 0.05 * uMist + 0.06 * uFog);
+  // hazeColor samples the sky itself, which near the low sun is far brighter than the light a thin veil of air
+  // scatters toward us; in clear weather that turned backlit facades milky. Fog keeps its full, bright veil.
+  col *= mix(0.65, 1.0, uFog);
   return vec4(col, T);
 }
 
@@ -219,12 +223,15 @@ vec3 skyColor(vec3 d, bool withDiscs) {
     float dust = sf5(bp + 2.0);
     float lanes = smoothstep(0.5, 0.78, sf3(bp * 2.2 + 7.0)) * exp(-b * b * 160.0);
     float band = exp(-b * b * 22.0) * (0.25 + 1.1 * dust * dust) * (1.0 - 0.8 * lanes);
-    col += mix(vec3(0.36, 0.38, 0.72), vec3(0.9, 0.72, 0.66), dust) * band * 0.03 * fade;
+    // Light pollution: over a lit city centre the milky band and the faint stars drown in the sky glow; only the
+    // brightest few dozen stars come through, as small sharp points (strongest near the zenith, weakest low down).
+    float lp = uCity * (1.0 - 0.45 * smoothstep(0.1, 0.6, h));
+    col += mix(vec3(0.36, 0.38, 0.72), vec3(0.9, 0.72, 0.66), dust) * band * 0.03 * fade * (1.0 - 0.85 * lp);
 
     vec2 sp = vec2(atan(d.z, d.x), asin(clamp(h, -1.0, 1.0)));
     float scint = 0.35 + 0.5 * (1.0 - smoothstep(0.0, 0.5, h));
-    vec3 stars = starLayer(sp * 300.0, 0.955 - band * 0.06, 0.16, 0.9, scint) * 0.55
-               + starLayer(sp * 130.0 + 17.0, 0.988, 0.2, 5.0, scint);
+    vec3 stars = starLayer(sp * 300.0, 0.955 - band * 0.06, 0.16, 0.9, scint) * 0.55 * (1.0 - 0.88 * lp)
+               + starLayer(sp * 130.0 + 17.0, 0.988 + 0.006 * lp, 0.14, 5.0, scint);
     col += stars * fade * 3.5;
   }
 

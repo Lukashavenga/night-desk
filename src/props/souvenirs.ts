@@ -438,18 +438,28 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   group.add(realIvy([swag(win.x1 + 0.38, 0.62, 0.09), swag(0.62, 1.32, 0.09)], 30));
 
   // Wall art: the oni poster taped beside the painting, two prints leaning on the low shelf.
-  const oni = tapedPoster(oniUrl, 0.2, 0.267);
-  oni.position.set(0.94, 1.98, ROOM.wallZ + 0.012);
-  oni.scale.setScalar(0.85);
+  // Taped across the bay's moulding (front 2.4 cm proud of the wall, x 0.912..0.94) onto the fluted pilaster
+  // (3 cm, from x 0.985): the paper lies on the wall, rises over the moulding and bridges to the pilaster.
+  const oniX = 0.94;
+  const oniS = 0.85;
+  const oni = tapedPoster(oniUrl, 0.2, 0.267, (lx) => {
+    const x = oniX + lx * oniS;
+    const s = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+    const z = x < 0.94 ? 0.022 * s((x - 0.892) / 0.02) : 0.022 + 0.006 * s((x - 0.94) / 0.045);
+    return z / oniS;
+  });
+  oni.position.set(oniX, 1.98, ROOM.wallZ + 0.003);
+  oni.scale.setScalar(oniS);
   // The big poster under the pink neon tube, and more taped up around it.
   // Hung from the walnut picture rail (2.56 m) on brass hooks and cords.
   const big = framedArt(vampiresUrl, 0.42, 0.315, { style: 'walnut', mat: 0.035, moulding: 0.048, hangFrom: 2.56 - 2.02 });
   big.position.set(0.2, 2.02, ROOM.wallZ + 0.03);
   big.rotation.z = 0;
   group.add(big);
-  const lich = framedArt(lichUrl, 0.19, 0.27, { style: 'black', mat: 0.028, moulding: 0.022, crop: [0.53, 1, 0.235, 0] });
-  lich.position.set(0.66, 2.44, ROOM.wallZ + 0.03);
-  lich.rotation.z = 0.0;
+  // Between the knight painting's two cords, clear of the picture rail and the picture light below.
+  const lich = framedArt(lichUrl, 0.19, 0.27, { style: 'black', mat: 0.028, moulding: 0.022, crop: [0.53, 1, 0.235, 0], tilt: 0.03 });
+  lich.position.set(0.66, 2.36, ROOM.wallZ + 0.03);
+  lich.scale.setScalar(0.85);
   group.add(lich);
 
   oni.rotation.z = -0.03;

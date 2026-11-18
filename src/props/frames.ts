@@ -81,15 +81,25 @@ export interface FrameOptions {
   mat?: number;
   /** Crop of the art texture: [repeatX, repeatY, offsetX, offsetY]. */
   crop?: [number, number, number, number];
-  /** Distance from the frame centre up to a picture rail: hangs it on a brass hook and cords. */
+  /** Distance from the frame centre up to the middle of a picture rail: hangs it from brass rail hooks and cords. */
   hangFrom?: number;
+  /**
+   * 'v': one rail hook, the cord running down to both top corners (default).
+   * 'pair': a hook and a straight cord over each top corner, so another frame can hang between them.
+   */
+  cords?: 'v' | 'pair';
+  /** Forward lean of the frame's top (radians). Frames hung from a rail tip out at the top; default 0.03 when hung. */
+  tilt?: number;
   /** Bump strength for the art (paintings get canvas/brush relief). */
   relief?: number;
 }
 
 /** A framed picture hung on the wall. `w`/`h` are the visible art window (sight size). */
 export function framedArt(url: string, w: number, h: number, o: FrameOptions = {}): Group {
+  const outer = new Group();
+  // The frame itself lives in `g`, which tips forward about its bottom edge; the rail hooks stay put.
   const g = new Group();
+  outer.add(g);
   const style = o.style ?? 'walnut';
   const prof = PROFILES[style];
   const mw = o.moulding ?? 0.045;
@@ -121,27 +131,66 @@ export function framedArt(url: string, w: number, h: number, o: FrameOptions = {
   glass.position.z = 0.0075;
   g.add(art);
   if (style !== 'gilt') g.add(glass); // oil paintings aren't glazed
-  if (o.hangFrom) {
-    const brass = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.32 });
-    const cord = new MeshStandardMaterial({ color: '#9a7a4a', roughness: 0.5, metalness: 0.4 });
-    const top = new Vector3(0, o.hangFrom - 0.035, -0.004);
-    const hook = new Mesh(new TorusGeometry(0.008, 0.0022, 6, 14, Math.PI * 1.3), brass);
-    hook.position.copy(top).add(new Vector3(0, 0.012, 0));
-    hook.rotation.z = Math.PI * 0.85;
-    const cap = new Mesh(new BoxGeometry(0.02, 0.016, 0.014), brass);
-    cap.position.set(0, o.hangFrom - 0.01, -0.004);
-    g.add(hook, cap);
-    for (const sx of [-1, 1]) {
-      const from = new Vector3(sx * (hw * 0.8), hh + mw * 0.6, -0.004);
-      const d = top.clone().sub(from);
-      const c = new Mesh(new CylinderGeometry(0.0016, 0.0016, d.length(), 6), cord);
-      c.position.copy(from).addScaledVector(d, 0.5);
-      c.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), d.clone().normalize());
-      g.add(c);
-    }
-  }
   g.name = 'framed_print';
-  return g;
+  if (o.hangFrom) {
+    // The bottom back edge rests against the wall (the rail's depth behind the origin) and the cords hold the top
+    // out level with the rail's face, so the frame leans forward like a real rail-hung picture.
+    const H = hh + mw;
+    const depth = RAIL_DEPTH - 0.002;
+    const tilt = o.tilt ?? Math.asin(depth / (2 * H));
+    g.rotation.x = tilt;
+    g.position.set(0, -H + H * Math.cos(tilt), -depth + H * Math.sin(tilt));
+    g.updateMatrix();
+    hangOnRail(outer, g, o.hangFrom, o.cords ?? 'v', hw + mw * (o.cords === 'pair' ? 0.85 : 0.55), hh + mw * 0.55);
+  } else if (o.tilt) {
+    g.rotation.x = o.tilt;
+  }
+  outer.name = 'framed_print';
+  return outer;
+}
+
+/** Depth of the walnut picture rail in room.ts: a hung frame's origin sits level with its front face. */
+const RAIL_DEPTH = 0.03;
+let hangMats:{ brass: MeshStandardMaterial; cord: MeshStandardMaterial } | undefined;
+
+/**
+ * Picture-rail hanging. The group's origin is the frame centre with z = 0 level with the rail's front face; the rail
+ * (4 cm tall, 3 cm deep) is centred `railY` above. Each hook is a bent brass strip: it sits on the rail's top, drops
+ * down its front and ends in an eye the cord is knotted through. The cords run to screw eyes on the back of the
+ * frame's top rail (`ax` out from the centre, `ay` up), transformed by the tilted frame's matrix.
+ */
+function hangOnRail(outer: Group, frame: Group, railY: number, mode: 'v' | 'pair', ax: number, ay: number): void {
+  hangMats ??= {
+    brass: new MeshStandardMaterial({ color: '#b48a44', metalness: 1, roughness: 0.38 }),
+    cord: new MeshStandardMaterial({ color: '#8a6c44', roughness: 0.62, metalness: 0.15 }),
+  };
+  const { brass, cord } = hangMats;
+  const top = railY + 0.02;
+  const hookAt = (x: number): Vector3 => {
+    const clip = new Mesh(new BoxGeometry(0.012, 0.0025, RAIL_DEPTH + 0.004), brass);
+    clip.position.set(x, top + 0.00125, -RAIL_DEPTH / 2 + 0.001);
+    const lip = new Mesh(new BoxGeometry(0.012, 0.03, 0.0025), brass);
+    lip.position.set(x, top - 0.013, 0.0013);
+    const eye = new Mesh(new TorusGeometry(0.0045, 0.0013, 6, 12), brass);
+    eye.position.set(x, top - 0.031, 0.0013);
+    outer.add(clip, lip, eye);
+    return new Vector3(x, top - 0.034, 0.0013);
+  };
+  const screwEye = (sx: number) => new Vector3(sx * ax, ay, 0.003).applyMatrix4(frame.matrix);
+  const strand = (a: Vector3, b: Vector3) => {
+    const d = b.clone().sub(a);
+    const c = new Mesh(new CylinderGeometry(0.0014, 0.0014, d.length(), 6), cord);
+    c.position.copy(a).addScaledVector(d, 0.5);
+    c.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), d.normalize());
+    c.castShadow = true;
+    outer.add(c);
+  };
+  if (mode === 'v') {
+    const knot = hookAt(0);
+    for (const sx of [-1, 1]) strand(screwEye(sx), knot);
+  } else {
+    for (const sx of [-1, 1]) strand(screwEye(sx), hookAt(sx * ax));
+  }
 }
 
 /** Back-compat wrapper: walnut ogee frame with a mat. `w`/`h` are the outer-ish size. */

@@ -328,7 +328,9 @@ export function buildCity(): City {
         float upness = clamp(N.y, 0.0, 1.0);
         // Facades face ENE, away from the sunset: lit by the cooler eastern sky (warm/cool separation).
         vec3 fill = mix(mix(uHorizon, uZenith, 0.62) * 0.95 + uGlow * 0.1, uZenith * 0.9 + uHorizon * 0.2, upness);
-        vec3 col = alb * (fill * uAmbientK * 0.7 + vec3(0.03, 0.035, 0.06) * uNight + uSunColor * uSunI * ndl * 0.32);
+        // Street-level occlusion: trees, the quay and the houses opposite hide much of the sky from the ground floors.
+        float skyView = mix(0.62, 1.0, smoothstep(0.0, 7.0, vWorld.y - uQuayY)) * (0.85 + 0.15 * upness);
+        vec3 col = alb * (fill * uAmbientK * 0.7 * skyView + vec3(0.03, 0.035, 0.06) * uNight + uSunColor * uSunI * ndl * 0.32);
         if (leaf) {
           // backlit leaves glow when the sun is behind them
           col += alb * uSunColor * uSunI * pow(max(dot(Vn, uSunDir), 0.0), 6.0) * 0.35;
