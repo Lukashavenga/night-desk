@@ -171,8 +171,12 @@ export function grapeCase(m: MeshPhysicalMaterial, crt: Object3D, caseMeshes: Me
           }
           acc /= 12.0;
           vec3 grapeTint = min(mix(vec3(1.0), material.diffuseContribution * 2.2, 0.55), vec3(1.0));
+          // The works' own scene has fixed soft lights (it renders roughly albedo under unit light), so
+          // relight it with the light actually falling on this patch of plastic: dim at night, warm
+          // under the lamp, darker where the case is in shadow. A small floor keeps the heater glow.
+          vec3 irr = totalDiffuse / max(diffuseColor.rgb, vec3(0.04));
           vec3 hollow = totalDiffuse * 0.55;
-          vec3 seen = (acc.rgb + hollow * (1.0 - acc.a)) * grapeTint;
+          vec3 seen = (acc.rgb * (irr * 0.6 + 0.012) + hollow * (1.0 - acc.a)) * grapeTint;
           totalDiffuse = mix(totalDiffuse, seen, seeThrough);
         }`,
       );

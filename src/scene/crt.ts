@@ -5,7 +5,6 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { crtDims, type CrtModel, type CrtVariant } from './layout';
-import { blob } from '../props/contactShadows';
 import { palette } from './palette';
 import { crtInternals, grapeCase, translucentCaseMesh } from './crtInternals';
 
@@ -14,7 +13,7 @@ const BASE: Record<CrtVariant, { color: string; rough: number; coat: number }> =
   putty: { color: palette.crtPutty, rough: 0.55, coat: 0.1 },
   grey: { color: palette.crtGrey, rough: 0.44, coat: 0.18 },
   slate: { color: palette.crtSlate, rough: 0.46, coat: 0.18 },
-  violet: { color: palette.crtViolet, rough: 0.2, coat: 1 },
+  violet: { color: palette.crtViolet, rough: 0.32, coat: 1 },
   black: { color: '#1b1a1d', rough: 0.36, coat: 0.35 },
 };
 
@@ -487,12 +486,17 @@ function dust(p: Painter, fw: number, fh: number, amount: number): void {
     const ny = dx / len;
     for (let f = 0, n = 2 + Math.floor(rnd() * 2); f < n; f++) {
       const o = (f - (n - 1) / 2) * 0.017;
-      d.strokeStyle = `rgba(0,0,0,${0.55 + rnd() * 0.3})`;
-      d.lineWidth = 0.008 + rnd() * 0.004;
-      d.beginPath();
-      d.moveTo(x + nx * o, y + ny * o);
-      d.quadraticCurveTo(x + dx / 2 + nx * (o + bend), y + dy / 2 + ny * (o + bend), x + dx + nx * o * 1.1, y + dy + ny * o * 1.1);
-      d.stroke();
+      const w = 0.008 + rnd() * 0.004;
+      const wipe = 0.3 + rnd() * 0.2;
+      // Feathered: a fingertip pushes the dust aside unevenly and leaves a soft edge, not a cut.
+      for (let k = 0; k < 4; k++) {
+        d.strokeStyle = `rgba(0,0,0,${wipe / 2.2})`;
+        d.lineWidth = w * (1.25 - k * 0.2);
+        d.beginPath();
+        d.moveTo(x + nx * o, y + ny * o);
+        d.quadraticCurveTo(x + dx / 2 + nx * (o + bend), y + dy / 2 + ny * (o + bend), x + dx * (1 - k * 0.06) + nx * o * 1.1, y + dy * (1 - k * 0.06) + ny * o * 1.1);
+        d.stroke();
+      }
     }
   }
   d.globalCompositeOperation = 'source-over';
@@ -589,15 +593,28 @@ function paintCaseWear(variant: CrtVariant, seed: number, front: FrontInfo, side
   const rv = Math.round(b.rough * 255);
   r.fillStyle = `rgb(${rv},${rv},${rv})`;
   r.fillRect(0, 0, ATLAS, ATLAS);
-  // Height: the fine stipple of moulded plastic.
-  const hd = h.createImageData(ATLAS, ATLAS);
-  const amp = 12 * look.grain;
-  for (let i = 0; i < ATLAS * ATLAS; i++) {
-    const v = 128 + (rnd() - 0.5) * amp;
-    hd.data[i * 4] = hd.data[i * 4 + 1] = hd.data[i * 4 + 2] = v;
-    hd.data[i * 4 + 3] = 255;
+  // Height: moulded-plastic orange peel. Per-texel white noise turned into a crumpled, leathery
+  // sheen on the rounded edges; real case texture is soft ~1 mm bumps with a faint fine grain.
+  {
+    const hd = h.createImageData(ATLAS, ATLAS);
+    const amp = 22 * look.grain;
+    for (let i = 0; i < ATLAS * ATLAS; i++) {
+      const v = 128 + (rnd() - 0.5) * amp;
+      hd.data[i * 4] = hd.data[i * 4 + 1] = hd.data[i * 4 + 2] = v;
+      hd.data[i * 4 + 3] = 255;
+    }
+    const tmp = canvas2d(ATLAS);
+    tmp.putImageData(hd, 0, 0);
+    h.filter = `blur(${(0.8 * ATLAS) / 1024}px)`; // ~1 mm per texel on the front face
+    h.drawImage(tmp.canvas, 0, 0);
+    h.filter = 'none';
+    const fine = h.getImageData(0, 0, ATLAS, ATLAS);
+    for (let i = 0; i < ATLAS * ATLAS; i++) {
+      const v = fine.data[i * 4] + (rnd() - 0.5) * 3 * look.grain;
+      fine.data[i * 4] = fine.data[i * 4 + 1] = fine.data[i * 4 + 2] = v;
+    }
+    h.putImageData(fine, 0, 0);
   }
-  h.putImageData(hd, 0, 0);
   // Low-frequency mottling + roughness variation across the whole atlas.
   for (let i = 0; i < 140; i++) {
     const x = rnd() * ATLAS;
@@ -821,6 +838,37 @@ const glassMat = new MeshPhysicalMaterial({
   color: '#000000', roughness: 0.07, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.6,
   transparent: true, depthWrite: false, blending: AdditiveBlending,
 });
+/**
+ * Tube glass: reflects the room (image-based light) but turns the tiny hot specular dots from
+ * point lights down to a faint sheen, and the reflection falls off into the bezel recess where
+ * the glass sees mostly the black lip instead of the room.
+ */
+function tubeGlass(): MeshPhysicalMaterial {
+  const m = glassMat.clone();
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+varying vec2 vGlassUv;`)
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+vGlassUv = uv;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec2 vGlassUv;`)
+      .replace(
+        'vec3 totalSpecular = reflectedLight.directSpecular + reflectedLight.indirectSpecular;',
+        `vec2 gEdge = min(vGlassUv, 1.0 - vGlassUv);
+        float recess = smoothstep(0.0, 0.07, min(gEdge.x * 1.33, gEdge.y));
+        vec3 totalSpecular = reflectedLight.directSpecular * 0.03 + reflectedLight.indirectSpecular * recess;`,
+      )
+      .replace(
+        '( clearcoatSpecularDirect + clearcoatSpecularIndirect ) * material.clearcoat',
+        '( clearcoatSpecularDirect * 0.03 + clearcoatSpecularIndirect * recess ) * material.clearcoat',
+      );
+  };
+  m.customProgramCacheKey = () => 'tube-glass';
+  return m;
+}
+
 let stickyMat: MeshStandardMaterial | undefined;
 
 function stickyMaterial(): MeshStandardMaterial {
@@ -966,6 +1014,57 @@ function roundedRect(s: Shape, x: number, y: number, w: number, h: number, r: nu
   return s;
 }
 
+/**
+ * Contact shadow shaped like the set's real footprint: the full-width front shell, then the rear
+ * housing narrowing toward the back. Dark right at the edge, gone within ~2.5 cm, with a faint
+ * wider skirt: a box sitting on wood, not a fuzzy oval. Distances are true metres on both axes.
+ */
+function footprintShadow(caseW: number, shellD: number, housW: number, taperX: number, depth: number): Mesh {
+  const pad = 0.05;
+  const W = caseW + pad * 2;
+  const D = depth + pad * 2;
+  const res = 256;
+  const rw = res;
+  const rh = Math.max(32, Math.round((res * D) / W));
+  const c = document.createElement('canvas');
+  c.width = rw;
+  c.height = rh;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(rw, rh);
+  // Signed distance (approx.) to the union of the shell rectangle and the tapered housing.
+  const sdBox = (x: number, z: number, hx: number, z0: number, z1: number) => {
+    const dx = Math.abs(x) - hx;
+    const dz = Math.max(z0 - z, z - z1);
+    return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0);
+  };
+  const hd = depth - shellD;
+  for (let j = 0; j < rh; j++) {
+    for (let i = 0; i < rw; i++) {
+      const x = ((i + 0.5) / rw) * W - W / 2;
+      const z = (1 - (j + 0.5) / rh) * D - pad; // canvas top = the back (flipY); 0 = front face
+      const dShell = sdBox(x, z, caseW / 2, 0, shellD);
+      const t = Math.min(1, Math.max(0, (z - shellD) / hd));
+      const dHous = sdBox(x, z, (housW / 2) * (1 - (1 - taperX) * t), shellD, depth);
+      const dist = Math.max(0, Math.min(dShell, dHous));
+      const near = Math.max(0, 1 - dist / 0.025) ** 2.4;
+      const skirt = Math.max(0, 1 - dist / 0.05) ** 2;
+      const a = Math.min(1, near * 0.82 + skirt * 0.18);
+      const k = (j * rw + i) * 4;
+      img.data[k] = img.data[k + 1] = img.data[k + 2] = Math.round(a * 255); // alphaMap reads green
+      img.data[k + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new CanvasTexture(c);
+  const geo = new PlaneGeometry(W, D);
+  geo.rotateX(-Math.PI / 2);
+  const m = new Mesh(geo, new MeshBasicMaterial({ color: '#000000', alphaMap: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  m.position.set(0, 0.0015, -depth / 2);
+  m.renderOrder = 1;
+  m.name = 'contact_shadow';
+  return m;
+}
+
 /** Pillow-shaped tube face: a plane bulged toward the viewer. */
 function tubeGeometry(w: number, h: number, bulge: number): PlaneGeometry {
   const geo = new PlaneGeometry(w, h, 32, 24);
@@ -1072,7 +1171,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   const screen = new Mesh(tube);
   screen.position.set(sx, chin + sh / 2, 0.0012);
   screen.name = `screen_${id}`;
-  const glass = new Mesh(tube, glassMat.clone());
+  const glass = new Mesh(tube, tubeGlass());
   glass.position.set(sx, chin + sh / 2, 0.0024);
   glass.renderOrder = 2;
   g.add(bezel, screen, glass);
@@ -1252,9 +1351,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   sticky.castShadow = true;
   g.add(sticky);
 
-  const contact = blob(caseW * 1.2, depth * 1.15, 0.6);
-  contact.position.set(0, 0.0015, -depth / 2);
-  g.add(contact);
+  g.add(footprintShadow(caseW, shellD, caseW * 0.92, taper[0], depth));
 
   return { group: g, screen, glass, sticky, plate, powerLed, hddLed, caseHeight: caseH, caseDepth: depth };
 }
