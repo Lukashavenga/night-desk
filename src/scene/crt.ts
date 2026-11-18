@@ -66,8 +66,8 @@ function remapUv(geo: BufferGeometry, rects: Rect[]): void {
 
 interface WearLook { yellow: number; fade: number; dark: boolean; grain: number }
 const LOOK: Record<CrtVariant, WearLook> = {
-  beige: { yellow: 1, fade: 0, dark: false, grain: 1 },
-  putty: { yellow: 0.8, fade: 0, dark: false, grain: 1 },
+  beige: { yellow: 1.3, fade: 0, dark: false, grain: 1 },
+  putty: { yellow: 1.0, fade: 0, dark: false, grain: 1 },
   grey: { yellow: 0.12, fade: 0.55, dark: true, grain: 0.9 },
   slate: { yellow: 0, fade: 0.6, dark: true, grain: 0.8 },
   violet: { yellow: 0, fade: 0.35, dark: true, grain: 0.25 },
@@ -661,7 +661,8 @@ function paintCaseWear(variant: CrtVariant, seed: number, front: FrontInfo, side
     scuffs(p, caseW, caseH, 2 + Math.floor(rnd() * 2), [0, caseH - 0.03, caseW, 0.03]);
     scuffs(p, caseW, caseH, 2 + Math.floor(rnd() * 3));
     scratches(p, caseW, caseH, 4 + Math.floor(rnd() * 7));
-    edgeChips(p, caseW, caseH, 10 + Math.floor(rnd() * 10), 1.3);
+    // Light plastics show their knocks more: more and slightly bigger stress-whitened chips.
+    edgeChips(p, caseW, caseH, look.dark ? 10 + Math.floor(rnd() * 10) : 18 + Math.floor(rnd() * 10), look.dark ? 1.3 : 1.5);
     for (const t of front.touches) fingerprints(p, t.x, t.y, t.r);
     if (front.residue && front.residueSpot) {
       const [x0, x1, y0, y1] = front.residueSpot;
@@ -962,25 +963,65 @@ function grilleMaterial(): MeshStandardMaterial {
   return new MeshStandardMaterial({ map: t, roughness: 0.8 });
 }
 
-/** Engraved name plate on the chin. */
+/**
+ * Engraved brass name plate for the chin: brushed, slightly tarnished brass with a bevelled rim,
+ * two screws and the channel name cut in pixel type (Silkscreen, loaded before the wall is built),
+ * the cut filled dark with a bright lower lip. Being metal, it picks up the tube's own glow.
+ */
 export function plateTexture(name: string): CanvasTexture {
+  const W = 512;
+  const H = 96;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 96;
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d')!;
-  const g = ctx.createLinearGradient(0, 0, 0, 96);
-  g.addColorStop(0, '#e6dfcc');
-  g.addColorStop(1, '#bfb69f');
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#e9cf8e');
+  g.addColorStop(0.45, '#c9a45c');
+  g.addColorStop(1, '#9c7838');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 512, 96);
-  ctx.strokeStyle = '#5d5546';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(4, 4, 504, 88);
-  ctx.fillStyle = '#211d17';
-  ctx.font = 'bold 50px "Segoe UI", Arial, sans-serif';
+  ctx.fillRect(0, 0, W, H);
+  // Brushing and tarnish.
+  const rnd = mulberry(name.length * 131 + name.charCodeAt(0));
+  for (let i = 0; i < 260; i++) {
+    ctx.fillStyle = `rgba(${rnd() < 0.5 ? '255,240,200' : '80,56,20'},${0.04 + rnd() * 0.06})`;
+    ctx.fillRect(rnd() * W, rnd() * H, 20 + rnd() * 120, 1);
+  }
+  for (let i = 0; i < 6; i++) blot(ctx, rnd() * W, rnd() * H, 12 + rnd() * 30, 'rgba(70,58,30,0.22)', 'multiply');
+  // Bevelled rim.
+  ctx.strokeStyle = 'rgba(255,244,210,0.75)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(3, 3, W - 6, H - 6);
+  ctx.strokeStyle = 'rgba(60,40,12,0.8)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(7, 7, W - 14, H - 14);
+  // Screws.
+  for (const x of [22, W - 22]) {
+    const sg = ctx.createRadialGradient(x - 2, H / 2 - 2, 1, x, H / 2, 9);
+    sg.addColorStop(0, '#f2e2b0');
+    sg.addColorStop(1, '#6d5326');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(x, H / 2, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(40,26,8,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 6, H / 2 + 2);
+    ctx.lineTo(x + 6, H / 2 - 2);
+    ctx.stroke();
+  }
+  // Engraving: bright lower lip, then the dark-filled cut.
+  const text = name.toUpperCase();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(name.toUpperCase(), 256, 52, 470);
+  let px = 44;
+  ctx.font = `${px}px Silkscreen, VT323, monospace`;
+  while (px > 18 && ctx.measureText(text).width > W - 90) ctx.font = `${(px -= 2)}px Silkscreen, VT323, monospace`;
+  ctx.fillStyle = 'rgba(255,246,214,0.7)';
+  ctx.fillText(text, W / 2, H / 2 + 3);
+  ctx.fillStyle = '#2a1c0a';
+  ctx.fillText(text, W / 2, H / 2 + 1);
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 4;
@@ -1177,14 +1218,21 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
   g.add(bezel, screen, glass);
 
   // Chin details per model.
-  const plate = new Mesh(new PlaneGeometry(sw * 0.4, sw * 0.08), new MeshStandardMaterial({ roughness: 0.35, metalness: 0.25 }));
+  // Brass name plate (its texture is set per channel by the wall), on a thin darker backing so it
+  // stands proud of the plastic.
+  const plate = new Mesh(new PlaneGeometry(sw * 0.4, sw * 0.08), new MeshStandardMaterial({ roughness: 0.42, metalness: 0.45, envMapIntensity: 0.9 }));
   plate.name = `plate_${id}`;
+  {
+    const back = new Mesh(new BoxGeometry(sw * 0.4 + 0.002, sw * 0.08 + 0.002, 0.0018), new MeshStandardMaterial({ color: '#4a3814', roughness: 0.5, metalness: 0.6 }));
+    back.position.z = -0.0012;
+    plate.add(back);
+  }
   // Indicator LEDs: a rounded lens standing a hair proud of a dark collar set into the plastic.
-  const ledGeo = new RoundedBoxGeometry(0.0072, 0.0034, 0.003, 2, 0.0012);
+  const ledGeo = new RoundedBoxGeometry(0.0096, 0.0046, 0.0032, 2, 0.0016);
   const powerLed = new Mesh(ledGeo, new MeshBasicMaterial({ color: '#40ff70', toneMapped: false }));
   const hddLed = new Mesh(ledGeo, new MeshBasicMaterial({ color: '#ffa020', toneMapped: false }));
   for (const led of [powerLed, hddLed]) {
-    const collar = new Mesh(new RoundedBoxGeometry(0.0098, 0.006, 0.002, 2, 0.0015), ventMat);
+    const collar = new Mesh(new RoundedBoxGeometry(0.0126, 0.0076, 0.002, 2, 0.0018), ventMat);
     collar.position.z = -0.0011;
     led.add(collar);
   }
@@ -1215,7 +1263,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
         b.position.set(px - panelW * 0.3 + i * panelW * 0.2, chin * 0.5, 0.003);
         g.add(b);
       }
-      plate.position.set(sx, chin * 0.5, 0.0015);
+      plate.position.set(sx, chin * 0.5, 0.0026);
       powerLed.position.set(px + panelW * 0.3, chin * 0.5 + 0.0045, 0.0015);
       hddLed.position.set(px + panelW * 0.3, chin * 0.5 - 0.0045, 0.0015);
       break;
@@ -1240,7 +1288,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       g.add(grille);
       knob(sw * 0.22, chin * 0.5, chin * 0.14);
       knob(sw * 0.36, chin * 0.5, chin * 0.11);
-      plate.position.set(-sw * 0.22, chin * 0.88, 0.0015);
+      plate.position.set(-sw * 0.22, chin * 0.8, 0.0026);
       plate.scale.setScalar(0.7);
       powerLed.position.set(sw * 0.46, chin * 0.6, 0.0015);
       hddLed.position.set(sw * 0.46, chin * 0.4, 0.0015);
@@ -1254,7 +1302,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       eject.position.set(sw * 0.44, chin * 0.42, 0.003);
       touches.push({ x: sw * 0.44, y: chin * 0.42, r: chin * 0.08 }, { x: sw * 0.18, y: chin * 0.42, r: sw * 0.1 });
       g.add(slot, eject);
-      plate.position.set(-sw * 0.24, chin * 0.42, 0.0015);
+      plate.position.set(-sw * 0.24, chin * 0.42, 0.0026);
       plate.scale.setScalar(0.72);
       powerLed.position.set(sw * 0.44, chin * 0.72, 0.0015);
       hddLed.position.set(sw * 0.36, chin * 0.72, 0.0015);
@@ -1276,7 +1324,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
         grille.position.set(side * sw * 0.38, chin * 0.45, 0.0015);
         g.add(grille);
       }
-      plate.position.set(0, chin * 0.45, 0.0015);
+      plate.position.set(0, chin * 0.45, 0.0026);
       plate.scale.setScalar(0.65);
       powerLed.position.set(sw * 0.17, chin * 0.45, 0.0015);
       hddLed.position.set(sw * 0.2, chin * 0.45, 0.0015);
@@ -1284,7 +1332,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       break;
     }
     default: {
-      plate.position.set(-sw * 0.06, chin * 0.46, 0.0015);
+      plate.position.set(-sw * 0.06, chin * 0.46, 0.0026);
       knob(sw * 0.28, chin * 0.46, chin * 0.11);
       knob(sw * 0.36, chin * 0.46, chin * 0.11);
       powerLed.position.set(sw * 0.45, chin * 0.56, 0.0015);

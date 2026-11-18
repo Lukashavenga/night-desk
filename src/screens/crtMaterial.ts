@@ -199,6 +199,9 @@ export function createCrtMaterial(map: Texture, seed: number, texSize: Vector2, 
         col += halo * 0.32;
         col += uTint * (0.028 + 0.11 * pulse);             // lit phosphor black level
         col *= flicker * (1.0 + (0.06 + 0.12 * uScanStrength) * rollBand) * uBrightness * (1.0 + 0.6 * pulse);
+        // Phosphors are saturated: push colour away from grey (reds stay red, not maroon).
+        float cl = dot(col, vec3(0.299, 0.587, 0.114));
+        col = max(mix(vec3(cl), col, 1.3), 0.0);
         // Soft shoulder: highlights roll off so white text glows rather than clipping.
         col = col / (1.0 + col * 0.3);
         col += grain * uTint * 0.6;

@@ -1,13 +1,11 @@
-import { Color, Group, Vector2, Vector3, type Camera, type Mesh, type MeshPhysicalMaterial, type Object3D, type PerspectiveCamera, type PlaneGeometry, type WebGLRenderer } from 'three';
+import { Color, Group, PointLight, Vector2, Vector3, type Camera, type Mesh, type MeshPhysicalMaterial, type Object3D, type PerspectiveCamera, type PlaneGeometry, type WebGLRenderer } from 'three';
 import type { Channel } from '../screens/channels';
 import { createCrtMaterial } from '../screens/crtMaterial';
 import type { ScreenSource } from '../screens/screens';
 import { InfoScreen, type DeskInfo } from '../screens/infoScreens';
 import { VibeScreen } from '../screens/screens';
-import { Mesh as ThreeMesh } from 'three';
-import { oiledWood, woodBoard } from '../render/woodTex';
-import { buildCrt, type CrtBuild } from './crt';
-import { PLANK, heroSlot, type Slot } from './layout';
+import { buildCrt, plateTexture, type CrtBuild } from './crt';
+import { heroSlot, type Slot } from './layout';
 
 interface Monitor {
   channel: Channel;
@@ -20,6 +18,8 @@ interface Monitor {
   hddUntil: number;
   /** Resting glow; the focused tube is lifted above it so it reads up close. */
   emissive: number;
+  /** Coloured light the picture throws onto the bezel, the set below, the desk and the wall. */
+  spill?: PointLight;
 }
 
 /**
@@ -27,10 +27,20 @@ interface Monitor {
  * full drive; 'scan' gives a tube heavy broadcast scanlines and a rolling hum bar.
  */
 const PICTURE: Record<string, { emissive: number; scan: number }> = {
-  vibe: { emissive: 0.95, scan: 1 },
-  sky: { emissive: 1.0, scan: 0.6 },
+  vibe: { emissive: 1.5, scan: 1 },
+  sky: { emissive: 1.6, scan: 0.6 },
 };
-const DEFAULT_PICTURE = { emissive: 1.05, scan: 0 };
+// The tubes are the brightest, most saturated things in the room: highlights cross the bloom
+// threshold and the picture lights its surroundings.
+const DEFAULT_PICTURE = { emissive: 1.75, scan: 0 };
+/** Power LED colour per channel: red on the raids tube, amber on the one waiting for PRESS START. */
+const LED: Record<string, string> = { quests: '#ff2414', game: '#ffa018' };
+/** Spill strength per unit of picture glow (candela-ish; the room's own lamps run ~0.5-2). */
+const SPILL = 0.12;
+/** Saturated red carries little luminance, so the raids tube needs more to visibly redden the wall and note. */
+const SPILL_GAIN: Record<string, number> = { quests: 2.4 };
+/** Phones get no spill lights: each one costs every lit pixel a little. */
+const SPILL_ON = !(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
 /** Glow multiplier for the zoomed-in tube. */
 const FOCUS_LIFT = 1.4;
 
@@ -65,21 +75,6 @@ export class Monitors {
 
   constructor(private readonly opts: { screenRes: number }) {
     this.group.name = 'monitors';
-    // The worn walnut plank that carries the top row: matte oil, eased and rubbed edges, end grain at the cut ends.
-    const board = woodBoard(PLANK.width, PLANK.thickness, PLANK.depth, { grain: 'x', tint: '#fff4ea', seed: 3 });
-    const plank = new Group();
-    plank.name = 'crt_plank';
-    plank.position.set(0, PLANK.y + PLANK.thickness / 2, PLANK.z);
-    for (const [geo, mat] of [
-      [board.sides, oiledWood({ color: '#fff0e6', roughness: 1.0, bevel: 0.004, wear: 0.008, specularIntensity: 0.5 })],
-      [board.ends, oiledWood({ endGrain: true, roughness: 1.05, bevel: 0.0025, wear: 0.002, specularIntensity: 0.35 })],
-    ] as const) {
-      const m = new ThreeMesh(geo, mat);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      plank.add(m);
-    }
-    this.group.add(plank);
   }
 
   getScreen(id: string): Mesh | undefined {
@@ -111,6 +106,7 @@ export class Monitors {
       m.material.dispose();
       m.build.plate.material.map?.dispose();
       m.build.plate.material.dispose();
+      m.spill?.dispose();
       this.group.remove(m.build.group);
     }
     this.monitors.clear();
@@ -135,16 +131,26 @@ export class Monitors {
       u.uScanStrength.value = pic.scan;
       trackScreenPx(build.screen, u);
       build.screen.material = material;
-      // Notes are user-editable now (src/ui/stickies.ts); chin name plates are gone.
+      // Notes are user-editable now (src/ui/stickies.ts); the chin carries an engraved name plate.
       build.sticky.visible = false;
-      build.plate.visible = false;
-      build.powerLed.material.color.set('#40ff70').multiplyScalar(2.2);
+      build.plate.material.map = plateTexture(ch.name);
+      build.plate.material.needsUpdate = true;
+      build.powerLed.material.color.set(LED[ch.id] ?? '#40ff70').multiplyScalar(3.4);
+      let spill: PointLight | undefined;
+      if (SPILL_ON) {
+        // Just in front of the tube face: lights the bezel lip, the chin and plate, the set below,
+        // the desk in front and (no shadows) the wall around the case, in the picture's colour.
+        spill = new PointLight(ch.tint, 0, 1.15, 2);
+        spill.name = `spill_${ch.id}`;
+        spill.position.set(build.screen.position.x, build.screen.position.y - 0.02, 0.15);
+        build.group.add(spill);
+      }
       build.group.position.set(slot.x, slot.y, slot.z);
       build.group.rotation.y = slot.rotY;
       this.group.add(build.group);
       this.dress?.(build, slot, i);
       // Stagger the power-on so the wall flickers to life one tube at a time.
-      this.monitors.set(ch.id, { channel: ch, slot, build, source, material, poweredAt: this.now + 0.25 + i * 0.18, hddUntil: 0, emissive: pic.emissive });
+      this.monitors.set(ch.id, { channel: ch, slot, build, source, material, poweredAt: this.now + 0.25 + i * 0.18, hddUntil: 0, emissive: pic.emissive, spill });
     });
   }
 
@@ -177,6 +183,10 @@ export class Monitors {
       if (t > m.hddUntil && Math.random() < 0.7 * dt) m.hddUntil = t + 0.08 + Math.random() * 0.35;
       const busy = t < m.hddUntil && Math.sin(t * 60) > -0.2;
       m.build.hddLed.material.color.setRGB(1, 0.55, 0.1).multiplyScalar(busy ? 3 : 0.05);
+      if (m.spill) {
+        const on = u.uOn.value * Math.min(1, Math.max(0, (t - m.poweredAt) / 0.6));
+        m.spill.intensity = SPILL * (SPILL_GAIN[m.channel.id] ?? 1) * u.uEmissive.value * u.uBrightness.value * on * (1 - 0.5 * m.source.glitch);
+      }
     }
   }
 }
