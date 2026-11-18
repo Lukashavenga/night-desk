@@ -28,10 +28,12 @@ interface ModelSpec {
 
 export const MODELS: Record<CrtModel, ModelSpec> = {
   monitor: { cw: 1.36, panel: 0, top: 0.13, chin: 0.24, depth: 1.12 },
-  tv: { cw: 1.14, panel: 0.46, top: 0.16, chin: 0.22, depth: 1.0 },
-  portable: { cw: 1.3, panel: 0, top: 0.14, chin: 0.34, depth: 1.05 },
+  // Bottom-row models are proportioned so the four sets come out within ~2 cm of each other's
+  // height: the top row rests straight on them, and a big step would leave it hanging in the air.
+  tv: { cw: 1.14, panel: 0.46, top: 0.17, chin: 0.3, depth: 1.0 },
+  portable: { cw: 1.3, panel: 0, top: 0.14, chin: 0.31, depth: 1.05 },
   terminal: { cw: 1.42, panel: 0, top: 0.18, chin: 0.38, depth: 1.15 },
-  slim: { cw: 1.22, panel: 0, top: 0.08, chin: 0.2, depth: 0.95 },
+  slim: { cw: 1.22, panel: 0, top: 0.08, chin: 0.26, depth: 0.95 },
 };
 
 /** Case proportions shared by the CRT builder and the layout. */
@@ -78,21 +80,28 @@ const BOTTOM: RowItem[] = [
   { z: 0.0, rotY: -0.02, screenW: 0.24, variant: 'grey', model: 'terminal', stickers: ['DO NOT TURN OFF'] },
   { z: 0.01, rotY: -0.08, screenW: 0.29, variant: 'violet', model: 'slim', stickers: ['★ HI-SCORE'] },
 ];
-const bottomH = Math.max(...BOTTOM.map((b) => crtDims(b.screenW, b.model).caseH));
 
-/** A wooden plank laid across the bottom row carries the top row. */
-export const PLANK = { y: deskY + bottomH, thickness: 0.032, width: 1.72, depth: 0.52, z: -0.22 };
-const topY = PLANK.y + PLANK.thickness;
-
-/** Top row, on the plank, left → right (centre one is the big tube). */
+/** Top row, stacked straight on the bottom row's cases, left → right (centre one is the big tube). */
 const TOP: RowItem[] = [
   { z: -0.03, rotY: 0.1, screenW: 0.28, variant: 'beige', model: 'monitor', stickers: ['INSERT COIN'] },
   { z: -0.05, rotY: 0, screenW: 0.42, variant: 'grey', model: 'monitor' },
   { z: -0.04, rotY: -0.09, screenW: 0.33, variant: 'black', model: 'slim' },
 ];
 
-const top = pack(TOP, topY);
 const bottom = pack(BOTTOM, deskY);
+/**
+ * Each top-row set rests on the tallest bottom-row case under its footprint (the others leave a
+ * gap of a centimetre or two, as in a real stack). No shelf: the wall reads as one mass of tubes.
+ */
+const top = pack(TOP, 0).map((t) => {
+  const w = crtDims(t.screenW, t.model).caseW;
+  const under = bottom.filter((b) => {
+    const bw = crtDims(b.screenW, b.model).caseW;
+    return Math.abs(b.x - t.x) < (w + bw) / 2 - 0.01;
+  });
+  const h = Math.max(...under.map((b) => crtDims(b.screenW, b.model).caseH));
+  return { ...t, y: deskY + h };
+});
 
 /** Wall positions: 0 = big centre tube, 1 top-left, 2 top-right, 3–6 bottom row L→R. */
 const HERO: Slot[] = [top[1], top[0], top[2], ...bottom];

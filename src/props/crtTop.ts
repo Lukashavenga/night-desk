@@ -1,9 +1,33 @@
 import {
   Box3, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry, DoubleSide, Group,
-  IcosahedronGeometry, LatheGeometry, Matrix4, Mesh, MeshPhysicalMaterial, NoColorSpace, Quaternion, RepeatWrapping,
-  SphereGeometry, SRGBColorSpace, Vector2, Vector3, type Material,
+  IcosahedronGeometry, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, NoColorSpace, PlaneGeometry,
+  Quaternion, RepeatWrapping, SphereGeometry, SRGBColorSpace, Vector2, Vector3, type Material,
 } from 'three';
-import { blob } from './contactShadows';
+
+/**
+ * Contact shadow for a round footprint: nearly black right under the edge (the gap where no light
+ * reaches), gone a centimetre or so out. A generic soft blob reads as a hovering smudge.
+ */
+function contactDisc(r0: number, r1: number, opacity: number, sx = 1, sz = 1): Mesh {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const x = c.getContext('2d')!;
+  const img = x.createImageData(S, S);
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const r = Math.hypot((i + 0.5) / S - 0.5, (j + 0.5) / S - 0.5) * 2 * r1;
+    const a = r <= r0 ? 1 : Math.max(0, 1 - (r - r0) / (r1 - r0)) ** 2.2;
+    const k = (j * S + i) * 4;
+    img.data[k] = img.data[k + 1] = img.data[k + 2] = Math.round(a * 255); // alphaMap reads green
+    img.data[k + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  const geo = new PlaneGeometry(r1 * 2 * sx, r1 * 2 * sz).rotateX(-Math.PI / 2);
+  const m = new Mesh(geo, new MeshBasicMaterial({ color: '#000000', alphaMap: new CanvasTexture(c), transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  m.renderOrder = 1;
+  m.name = 'contact_shadow';
+  return m;
+}
 
 /*
  * The two collectibles on top of the CRT wall:
@@ -1221,7 +1245,8 @@ export function knightFigure(): Group {
   }
 
   const g = new Group();
-  const shadow = blob(0.074, 0.074, 0.55);
+  // Base rim radius is 22 units x 0.00136 = 3 cm.
+  const shadow = contactDisc(0.0295, 0.042, 0.85);
   shadow.position.y = 0.0012;
   g.add(root, shadow);
   g.name = 'knight_figure';
@@ -1744,8 +1769,10 @@ export function vikingHelmet(): Group {
   const box = new Box3().setFromObject(inner, true);
   inner.position.y = -box.min.y;
   const g = new Group();
-  const shadow = blob(0.2, 0.19, 0.5);
-  shadow.position.set(0, 0.0012, -0.004);
+  // Tipped back, the rim touches at the back and the nasal sits just off the surface: a dark
+  // oval under the dome, deepest toward the back where the rim rests.
+  const shadow = contactDisc(HR * 0.75, HR * 1.25, 0.7, 1, 0.92);
+  shadow.position.set(0, 0.0012, -0.01);
   g.add(inner, shadow);
   g.name = 'viking_helmet';
   return g;

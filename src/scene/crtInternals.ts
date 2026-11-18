@@ -1,60 +1,218 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, CylinderGeometry, Group, Mesh,
-  MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, ShaderChunk, SphereGeometry, SRGBColorSpace,
-  TorusGeometry, TubeGeometry, Vector3, type Material,
+  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
+  DirectionalLight, Group, HalfFloatType, HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
+  MeshStandardMaterial, Scene, SphereGeometry, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3,
+  WebGLRenderTarget, type Camera, type Material, type Object3D, type PerspectiveCamera, type Texture,
+  type WebGLRenderer,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /*
- * The 90s "grape" CRT: a translucent purple case you can see into. The case material is
- * transmissive frosted plastic whose see-through amount falls towards grazing angles (light travels
- * through more plastic at the silhouette), so the edges read as thick, saturated shell while the
- * faces show the works, softly blurred: the black-coated tube funnel and its glass neck with the gun's heater glowing,
- * the copper deflection yoke, a degauss coil, the chassis board with its flyback, caps and
- * heatsink, speakers behind the chin and the cable loom. The internals are slightly desaturated
- * and tinted, as if seen through frosted plastic, and ignore the case's shadow (light reaches them
- * through the plastic).
+ * The 90s "grape" CRT: a translucent purple case you can see into. The case is frosted plastic
+ * whose see-through amount falls towards grazing angles (light travels through more plastic at the
+ * silhouette), so the edges read as thick, saturated shell while the faces show the works, softly
+ * blurred: the black-coated tube funnel and its glass neck with the gun's heater glowing, the copper
+ * deflection yoke, a degauss coil, the chassis board with its flyback, caps and heatsink, speakers
+ * behind the chin and the cable loom. The internals are slightly desaturated and tinted, as if
+ * seen through frosted plastic.
  */
 
 /*
- * Why transmission and not alpha blending: a blended, depthWrite-off, double-sided case has no
- * stable answer to "which layer is in front" (shell vs housing, back vs front faces, the glass neck
- * inside), so as the camera drifts the blend order and the dithered shadow mask pop. A transmissive
- * case is drawn like an opaque object (writes depth, no sorting): it samples a blurred copy of the
- * opaque scene behind it (the works inside), so the result is a pure function of the view and
- * cannot flicker. Front faces only: DoubleSide transmission re-flags the material every frame.
+ * Fake transmission. Real MeshPhysicalMaterial transmission re-renders every opaque object in the
+ * room into a buffer each frame just so this one case can look through itself: a large frame-rate
+ * cost. Alpha blending is cheap but flickers (no stable "which layer is in front" between shell,
+ * housing and the works as the camera drifts). Instead:
+ *
+ *  - the works live in their own tiny scene (not in the room), with their own soft lights;
+ *  - once per camera move they are rendered from the real camera into a half-resolution target
+ *    (~20 draw calls after merging by material);
+ *  - the case is drawn as an ordinary opaque object (depth write, no sorting, full shadow caster)
+ *    and, at each pixel, swaps most of its diffuse lighting for a frost-blurred, grape-tinted
+ *    sample of that target at the same screen position, nudged by the surface normal.
+ *
+ * Every input is a pure function of the view, so it cannot flicker, and when the camera is still
+ * the target is not re-rendered at all.
  */
 
-/** Turns the case material into frosted, grape-tinted, see-through plastic. */
-export function grapeCase(m: MeshPhysicalMaterial): void {
-  m.transmission = 0.9;
-  m.ior = 1.49; // acrylic / polycarbonate
-  m.thickness = 0.01;
-  m.attenuationColor.set('#e2c8ff');
-  m.attenuationDistance = 0.03;
+interface GrapeWindow {
+  rt: WebGLRenderTarget;
+  inner: Scene;
+  works: Group;
+  crt: Object3D;
+  uniforms: { tInside: { value: Texture }; uFrost: { value: number }; uTanHalfFov: { value: number }; uAspect: { value: number } };
+  key: Float32Array;
+  /** 0 = programs not compiled, 1 = compiling (in parallel, off the frame), 2 = ready. */
+  state: 0 | 1 | 2;
+}
+const _size = new Vector2();
+const _clear = new Color();
+
+function updateWindow(w: GrapeWindow, renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
+  const cam = camera as PerspectiveCamera;
+  if (w.state !== 2) {
+    // Compile the works' programs without stalling a frame; until then the case shows its empty,
+    // softly lit inside (the target starts cleared).
+    if (w.state === 0) {
+      w.state = 1;
+      w.inner.environment = scene.environment;
+      w.works.matrix.copy(w.crt.matrixWorld);
+      w.works.updateMatrixWorld(true);
+      // Deferred: compile() resets the renderer's current render state, so never call it mid-render.
+      setTimeout(() => {
+        renderer.compileAsync(w.inner, camera).catch(() => undefined).then(() => { w.state = 2; });
+      });
+    }
+    return;
+  }
+  renderer.getDrawingBufferSize(_size);
+  const scale = renderer.getPixelRatio() > 1.5 ? 0.35 : 0.5;
+  const rw = Math.max(64, Math.round(_size.x * scale));
+  const rh = Math.max(64, Math.round(_size.y * scale));
+  // Re-render only when something that changes the picture moved: camera, projection, the set, size.
+  const k = w.key;
+  let same = k[48] === rw && k[49] === rh;
+  const src = [cam.matrixWorld.elements, cam.projectionMatrix.elements, w.crt.matrixWorld.elements];
+  for (let a = 0; a < 3; a++) for (let i = 0; i < 16; i++) {
+    const v = src[a][i];
+    if (k[a * 16 + i] !== v) { same = false; k[a * 16 + i] = v; }
+  }
+  if (same) return;
+  k[48] = rw;
+  k[49] = rh;
+  if (w.rt.width !== rw || w.rt.height !== rh) w.rt.setSize(rw, rh);
+
+  w.works.matrix.copy(w.crt.matrixWorld);
+  w.works.updateMatrixWorld(true);
+  w.inner.environment = scene.environment;
+  w.uniforms.uTanHalfFov.value = Math.tan(((cam.fov ?? 40) * Math.PI) / 360);
+  w.uniforms.uAspect.value = rw / rh;
+
+  const prevTarget = renderer.getRenderTarget();
+  const prevFace = renderer.getActiveCubeFace();
+  const prevMip = renderer.getActiveMipmapLevel();
+  const prevAlpha = renderer.getClearAlpha();
+  renderer.getClearColor(_clear);
+  const autoReset = renderer.info.autoReset;
+  renderer.info.autoReset = false;
+  renderer.setRenderTarget(w.rt);
+  renderer.setClearColor(0x000000, 0);
+  renderer.state.buffers.depth.setMask(true);
+  renderer.clear(true, true, false);
+  renderer.render(w.inner, camera);
+  renderer.setClearColor(_clear, prevAlpha);
+  renderer.setRenderTarget(prevTarget, prevFace, prevMip);
+  renderer.info.autoReset = autoReset;
+}
+
+/**
+ * Turns the case material into frosted, grape-tinted, see-through plastic, looking into `works`.
+ * `caseMeshes` drive the update (it happens when they are about to be drawn, i.e. only when the set
+ * is on screen).
+ */
+export function grapeCase(m: MeshPhysicalMaterial, crt: Object3D, caseMeshes: Mesh[], works: Group): void {
   m.sheen = 0.5;
   m.sheenColor.set('#d8b0ff');
   m.sheenRoughness = 0.45;
   m.emissive.set('#5a2a9a');
   m.emissiveIntensity = 0.1;
-  m.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace(
-      '#include <transmission_fragment>',
-      // Grazing views cross more plastic: less see-through, so edges and corners read as thick,
-      // saturated shell. The body is lit through a light grape tint rather than the dark case colour,
-      // and blurred at a fixed frost roughness while the surface keeps its own gloss.
-      `float grazing = 1.0 - abs(dot(nonPerturbedNormal, normalize(vViewPosition)));
-      vec3 grapeTint = min(mix(vec3(1.0), material.diffuseContribution * 2.2, 0.55), vec3(1.0));
-      ${ShaderChunk.transmission_fragment
-        .replace('material.transmission = transmission;', 'material.transmission = transmission * mix(1.0, 0.3, pow(grazing, 2.5));')
-        .replace('n, v, material.roughness, material.diffuseContribution', 'n, v, 0.3, grapeTint')}`,
-    );
+
+  const rt = new WebGLRenderTarget(64, 64, { type: HalfFloatType, depthBuffer: true, generateMipmaps: false, minFilter: LinearFilter, magFilter: LinearFilter });
+  rt.texture.name = 'grape_inside';
+  const inner = new Scene();
+  inner.name = 'grape_inside';
+  inner.matrixWorldAutoUpdate = false;
+  works.matrixAutoUpdate = false;
+  inner.add(works);
+  // Light reaching the works through frosted plastic is soft and comes from everywhere: a warm sky
+  // fill from above, a cool bounce from the desk, and a broad key from the room side.
+  const hemi = new HemisphereLight('#ffd9b8', '#3a2a40', 2.2);
+  const key = new DirectionalLight('#ffc89a', 1.4);
+  key.position.set(-0.3, 0.6, 0.5);
+  works.add(hemi, key, key.target);
+
+  const w: GrapeWindow = {
+    rt, inner, works, crt,
+    uniforms: { tInside: { value: rt.texture }, uFrost: { value: 0.006 }, uTanHalfFov: { value: 0.36 }, uAspect: { value: 16 / 9 } },
+    key: new Float32Array(50),
+    state: 0,
   };
-  m.customProgramCacheKey = () => 'grape-case';
+  for (const cm of caseMeshes) cm.onBeforeRender = (renderer, scene, camera) => updateWindow(w, renderer, scene, camera);
+
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, w.uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vGrapeClip;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvGrapeClip = gl_Position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+      varying vec4 vGrapeClip;
+      uniform sampler2D tInside;
+      uniform float uFrost, uTanHalfFov, uAspect;`)
+      .replace(
+        '#include <transmission_fragment>',
+        // Grazing views cross more plastic: less see-through, so edges and corners read as thick,
+        // saturated shell. The works are seen through a light grape tint rather than the dark case
+        // colour, blurred by a fixed frost radius in world units (so it holds at any distance), and
+        // the empty inside of the case glows faintly with the light coming through the other walls.
+        `{
+          float grazing = 1.0 - abs(dot(nonPerturbedNormal, normalize(vViewPosition)));
+          float seeThrough = 0.86 * mix(1.0, 0.25, pow(grazing, 2.2));
+          vec2 suv = vGrapeClip.xy / vGrapeClip.w * 0.5 + 0.5;
+          // Refraction from the smooth surface normal only: the moulding stipple in the normal map
+          // would scatter the lookup per pixel and sparkle as the camera drifts.
+          suv += nonPerturbedNormal.xy * 0.004;
+          float r = uFrost / (max(length(vViewPosition), 0.05) * uTanHalfFov * 2.0);
+          vec4 acc = vec4(0.0);
+          for (int i = 0; i < 12; i++) {
+            float fi = float(i) + 0.5;
+            float rr = sqrt(fi / 12.0) * r;
+            float a = fi * 2.39996;
+            acc += texture2D(tInside, suv + vec2(cos(a) / uAspect, sin(a)) * rr);
+          }
+          acc /= 12.0;
+          vec3 grapeTint = min(mix(vec3(1.0), material.diffuseContribution * 2.2, 0.55), vec3(1.0));
+          // The works' own scene has fixed soft lights (it renders roughly albedo under unit light), so
+          // relight it with the light actually falling on this patch of plastic: dim at night, warm
+          // under the lamp, darker where the case is in shadow. A small floor keeps the heater glow.
+          vec3 irr = totalDiffuse / max(diffuseColor.rgb, vec3(0.04));
+          vec3 hollow = totalDiffuse * 0.55;
+          vec3 seen = (acc.rgb * (irr * 0.6 + 0.012) + hollow * (1.0 - acc.a)) * grapeTint;
+          totalDiffuse = mix(totalDiffuse, seen, seeThrough);
+        }`,
+      );
+  };
+  m.customProgramCacheKey = () => 'grape-case-fake';
 }
 
-/** Translucent case pieces: full shadow casters (the works inside opt out of receiving it). */
+/** Translucent case pieces: full shadow casters (the works inside are not in the room's shadow pass). */
 export function translucentCaseMesh(m: Mesh): void {
   m.castShadow = true;
+}
+
+/** Merges the works' static meshes per material: ~90 parts down to about 20 draw calls. */
+function mergeByMaterial(g: Group): void {
+  g.updateMatrixWorld(true);
+  const buckets = new Map<Material, Mesh[]>();
+  for (const o of [...g.children]) {
+    const m = o as Mesh;
+    if (!m.isMesh || Array.isArray(m.material)) continue;
+    const list = buckets.get(m.material) ?? [];
+    list.push(m);
+    buckets.set(m.material, list);
+  }
+  for (const [mat, list] of buckets) {
+    if (list.length < 2) continue;
+    const geos = list.map((m) => {
+      const geo = m.geometry.clone();
+      geo.applyMatrix4(m.matrix);
+      return geo;
+    });
+    const merged = mergeGeometries(geos, false);
+    if (!merged) continue;
+    for (const m of list) { g.remove(m); m.geometry.dispose(); }
+    for (const geo of geos) geo.dispose();
+    g.add(new Mesh(merged, mat));
+  }
 }
 
 /** Seen through frosted plastic: pull colour towards a tinted grey without adding light. */
@@ -160,8 +318,7 @@ export function crtInternals(d: InternalsDims): Group {
   const add = (geo: BufferGeometry, mat: Material, x = 0, y = 0, z = 0) => {
     const m = new Mesh(geo, mat);
     m.position.set(x, y, z);
-    // No shadows by default: the case casts the set's shadow (the funnel opts in below), and a
-    // shadow map on small parts behind frosted plastic only adds acne and shimmer as the camera drifts.
+    // No shadows: the works sit in their own little scene, lit softly as if through the plastic.
     g.add(m);
     return m;
   };
@@ -211,8 +368,7 @@ export function crtInternals(d: InternalsDims): Group {
       geo.setIndex(idx.map((_, i) => idx[i - (i % 3) + [0, 2, 1][i % 3]]));
       geo.computeVertexNormals();
     }
-    // The funnel still casts: it is what keeps back light off the bezel and screen surround.
-    add(geo, aquadag).castShadow = true;
+    add(geo, aquadag);
   }
 
   // --- Degauss coil taped round the skirt.
@@ -233,7 +389,7 @@ export function crtInternals(d: InternalsDims): Group {
 
   // --- Neck: clear glass with the electron gun inside and a glowing heater.
   const neckLen = zf1 - zn1;
-  // Opaque so it lands in the transmission buffer the case samples (transparent objects don't).
+  // Opaque, hazed steel-grey: frosted glass seen through frosted plastic.
   const glass = hazed(new MeshStandardMaterial({ color: '#7d8a96', roughness: 0.1, metalness: 0.6 }));
   add(new CylinderGeometry(neckR, neckR, neckLen, 32, 1, true).rotateX(Math.PI / 2), glass, d.sx, cy, (zf1 + zn1) / 2);
   for (const [z0, len, r] of [[0.012, 0.012, 0.0085], [0.03, 0.016, 0.0095], [0.052, 0.01, 0.009], [0.068, 0.012, 0.0075]] as const) {
@@ -337,5 +493,6 @@ export function crtInternals(d: InternalsDims): Group {
     });
   }
 
+  mergeByMaterial(g);
   return g;
 }
