@@ -20,6 +20,8 @@ import lichUrl from '../../assets/channels/lich.jpg';
 import knightCafeUrl from '../../assets/channels/knight.jpg';
 import { heroSlot } from '../scene/layout';
 import { NOTEBOOK_STAND, sketchbook } from './notebook';
+import { blob } from './contactShadows';
+import { sleepingCat } from './companions';
 import { buildShelfDressing } from './shelfDressing';
 
 const loader = new TextureLoader();
@@ -709,7 +711,7 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   const books = bookStack();
   books.position.set(-1.3, deskY, 0.42);
   books.rotation.y = 0.35;
-  books.scale.setScalar(0.85);
+  books.scale.setScalar(0.9);
   group.add(books);
 
   const chair = chairWithBlanket();
@@ -766,6 +768,16 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   m.rotation.y = 0.1;
   group.add(m);
 
+  // A white cat asleep on the free front-right corner of the desk, curled toward the room.
+  const kitty = sleepingCat();
+  kitty.group.position.set(1.17, deskY, 0.41);
+  kitty.group.rotation.y = 0.5;
+  kitty.group.scale.setScalar(1.3);
+  const kittyShadow = blob(0.3, 0.24, 0.6);
+  kittyShadow.position.y = 0.0015;
+  kitty.group.add(kittyShadow);
+  group.add(kitty.group);
+
   const phones = headphonesOnStand();
   phones.position.set(1.12, deskY, 0.16);
   phones.rotation.y = -0.6;
@@ -777,6 +789,7 @@ export function buildSetDressing(fx: FloatText): SetDressing {
       lamp.update(t);
       globe.update(t);
       cat.update(t);
+      kitty.update(t);
     },
     clickables: [{ objects: [cat.group], onClick: (now) => cat.click(now) }],
     dressCrt(build, _slot, index) {
@@ -821,28 +834,125 @@ export function vhsStack(): Group {
   return g;
 }
 
-/** A stack of thick old books (foreground clutter). */
+/** Greyscale leather: mottled hide, pore grain and lighter scuffs (tinted per book by the material colour). */
+let leatherTex: CanvasTexture | undefined;
+function leatherTexture(): CanvasTexture {
+  if (leatherTex) return leatherTex;
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgb(200,200,200)';
+  ctx.fillRect(0, 0, S, S);
+  const r = rng(77);
+  for (let i = 0; i < 260; i++) {
+    const x = r() * S, y = r() * S, rad = 4 + r() * 22;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    const l = r() > 0.55 ? 255 : 120;
+    g.addColorStop(0, `rgba(${l},${l},${l},0.18)`);
+    g.addColorStop(1, `rgba(${l},${l},${l},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  for (let i = 0; i < 5000; i++) {
+    ctx.fillStyle = `rgba(${r() > 0.5 ? '255,255,255' : '40,40,40'},${0.06 + r() * 0.08})`;
+    ctx.fillRect(r() * S, r() * S, 1, 1);
+  }
+  // Scuffs: short pale strokes where the leather has rubbed.
+  for (let i = 0; i < 40; i++) {
+    ctx.strokeStyle = `rgba(255,250,240,${0.12 + r() * 0.15})`;
+    ctx.lineWidth = 0.6 + r() * 1.4;
+    const x = r() * S, y = r() * S, a = r() * Math.PI;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(a) * (4 + r() * 14), y + Math.sin(a) * (4 + r() * 14));
+    ctx.stroke();
+  }
+  leatherTex = new CanvasTexture(c);
+  leatherTex.colorSpace = SRGBColorSpace;
+  leatherTex.wrapS = leatherTex.wrapT = RepeatWrapping;
+  leatherTex.repeat.set(2, 2);
+  return leatherTex;
+}
+
+/** Page block edges: fine sheet lines, foxed toward the corners. */
+function pageBlockTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#d9cba8';
+  ctx.fillRect(0, 0, 64, 256);
+  const r = rng(13);
+  for (let y = 0; y < 256; y += 2) {
+    ctx.fillStyle = `rgba(${r() > 0.8 ? '250,240,215' : '110,85,50'},${0.08 + r() * 0.14})`;
+    ctx.fillRect(0, y, 64, 1);
+  }
+  const g = ctx.createLinearGradient(0, 0, 64, 0);
+  g.addColorStop(0, 'rgba(120,80,30,0.3)');
+  g.addColorStop(0.2, 'rgba(120,80,30,0)');
+  g.addColorStop(0.8, 'rgba(120,80,30,0)');
+  g.addColorStop(1, 'rgba(120,80,30,0.3)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 256);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
+
+/**
+ * Three old leather-bound books lying in a stack, spines toward the room: boards overhanging the page block,
+ * rounded spines with raised bands and gilt fillets either side, foxed page edges.
+ */
 export function bookStack(): Group {
   const g = new Group();
-  const cols = ['#3a2416', '#5a1a1a', '#1f2f3a', '#3e3018'];
+  const lt = leatherTexture();
+  const pages = new MeshStandardMaterial({ map: pageBlockTexture(), roughness: 0.9 });
+  const gilt = new MeshPhysicalMaterial({ color: '#d9a948', metalness: 1, roughness: 0.38 });
+  const books: { L: number; D: number; h: number; color: string }[] = [
+    { L: 0.25, D: 0.18, h: 0.05, color: '#6a2a1c' },
+    { L: 0.23, D: 0.165, h: 0.042, color: '#2e4030' },
+    { L: 0.205, D: 0.15, h: 0.036, color: '#4a3020' },
+  ];
   let y = 0;
-  cols.forEach((c, i) => {
-    const w = 0.24 - i * 0.02;
-    const h = 0.045 + (i % 2) * 0.012;
-    const leather = new MeshPhysicalMaterial({ color: c, roughness: 0.55, clearcoat: 0.25 });
-    const pages = new MeshStandardMaterial({ color: '#a89c84', roughness: 0.9 });
-    const b = new Mesh(new BoxGeometry(w, h, 0.17), [leather, pages, leather, leather, pages, leather]);
-    b.position.set((i % 2 ? 0.012 : -0.01), y + h / 2, 0);
-    b.rotation.y = (i - 1.5) * 0.12;
-    b.castShadow = true;
-    b.receiveShadow = true;
+  books.forEach(({ L, D, h, color }, i) => {
+    const leather = new MeshPhysicalMaterial({
+      color, map: lt, bumpMap: lt, bumpScale: 0.6, roughness: 0.58, clearcoat: 0.18, clearcoatRoughness: 0.5, sheen: 0.25, sheenColor: '#c8a080',
+    });
+    const b = new Group();
+    const ct = 0.0035; // board thickness
+    const ov = 0.004; // board overhang
+    const sp = 0.006; // spine depth beyond the boards
+    for (const s of [-1, 1]) {
+      const board = mesh(new RoundedBoxGeometry(L, ct, D, 2, 0.0012), leather, 0, h / 2 + s * (h / 2 - ct / 2), 0);
+      b.add(board);
+    }
+    const block = mesh(new BoxGeometry(L - 2 * ov, h - 2 * ct + 0.0004, D - ov - 0.002), pages, 0, h / 2, -ov / 2 - 0.001);
+    b.add(block);
+    // Rounded spine: a shallow half-cylinder along x on the +z side.
+    const spineGeo = (rad: number, len: number) => {
+      const geo = new CylinderGeometry(rad, rad, len, 20, 1, true, -Math.PI / 2, Math.PI);
+      geo.rotateZ(Math.PI / 2); // axis along x, the half-round bulging toward +z
+      geo.scale(1, 1, sp / rad);
+      return geo;
+    };
+    const spine = mesh(spineGeo(h / 2, L), leather, 0, h / 2, D / 2 - 0.0005);
+    b.add(spine);
+    for (const fx of [-0.32, -0.1, 0.12, 0.34]) {
+      const x = fx * L;
+      b.add(mesh(spineGeo(h / 2 + 0.0012, 0.005), leather, x, h / 2, D / 2 - 0.0005));
+      for (const dx of [-0.0045, 0.0045]) b.add(mesh(spineGeo(h / 2 + 0.0006, 0.0011), gilt, x + dx, h / 2, D / 2 - 0.0004, false));
+    }
+    // Gilt title panel between the first two bands.
+    b.add(mesh(spineGeo(h / 2 + 0.0003, 0.03), gilt, -0.21 * L, h / 2, D / 2 - 0.0003, false));
+    b.position.set(i % 2 ? 0.01 : -0.006, y, i * 0.004);
+    b.rotation.y = [0.0, -0.09, 0.07][i];
     g.add(b);
-    const band = new Mesh(new BoxGeometry(0.006, h + 0.002, 0.171), new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.3 }));
-    band.position.set(b.position.x - w * 0.36, b.position.y, 0);
-    band.rotation.y = b.rotation.y;
-    g.add(band);
     y += h;
   });
+  const shadow = blob(0.32, 0.26, 0.55);
+  shadow.position.y = 0.0015;
+  g.add(shadow);
   g.name = 'book_stack';
   return g;
 }

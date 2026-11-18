@@ -373,7 +373,7 @@ function steamTexture(seed: number): CanvasTexture {
       pts.push([x, y]);
     }
     // Soft halo, then the fine thread on top.
-    for (const [blur, width, alpha] of [[6, 7, 0.22], [2, 2.2, 0.5]] as const) {
+    for (const [blur, width, alpha] of [[10, 16, 0.2], [5, 6, 0.26], [2, 2.2, 0.5]] as const) {
       ctx.filter = `blur(${blur}px)`;
       ctx.strokeStyle = `rgba(255,255,255,${alpha * (0.7 + r() * 0.3)})`;
       ctx.lineWidth = width * (0.8 + r() * 0.5);
@@ -564,7 +564,9 @@ export function mugWithSteam(particles: number): { group: Group; update(t: numbe
   for (let i = 0; i < duv.count; i++) duv.setY(i, 1 - duv.getY(i));
   g.add(drip);
 
-  // --- Steam: soft curling wisps that rise ~12 cm and fade out.
+  // --- Steam: soft curling wisps that rise ~14 cm and fade out.
+  const steamWarm = new Color('#fff0e0');
+  const steamCool = new Color('#d6f2ff');
   const texes = [steamTexture(3), steamTexture(17), steamTexture(29), steamTexture(41)];
   const n = Math.max(5, Math.round(14 * particles));
   const puffs: { s: Sprite; age: number; life: number; seed: number; x: number; z: number }[] = [];
@@ -596,13 +598,16 @@ export function mugWithSteam(particles: number): { group: Group; update(t: numbe
         p.age += dt;
         if (p.age > p.life) respawn(p);
         const k = p.age / p.life;
-        const rise = 0.07 * k + 0.04 * k * k; // slows as it cools, ~11 cm total
+        const rise = 0.09 * k + 0.05 * k * k; // slows as it cools, ~14 cm total
         const sway = Math.sin(t * 0.9 + p.seed + k * 4) * 0.012 * k;
         p.s.position.set(p.x * (1 - k * 0.4) + sway, COFFEE_Y + 0.001 + rise, p.z + Math.cos(t * 0.7 + p.seed) * 0.007 * k);
-        const w = 0.014 + k * 0.034;
+        const w = 0.016 + k * 0.042;
         p.s.scale.set(w, w * 3, 1);
         const mat = p.s.material as SpriteMaterial;
-        mat.opacity = smooth(0, 0.18, k) * Math.pow(1 - k, 1.4) * 0.14;
+        // Visible from the hero view but still thin; warm off the coffee and the lamp low down, picking up the
+        // cool CRT glow behind it as it rises.
+        mat.opacity = smooth(0, 0.18, k) * Math.pow(1 - k, 1.3) * 0.34;
+        mat.color.copy(steamWarm).lerp(steamCool, smooth(0.15, 0.75, k));
         mat.rotation = Math.sin(p.seed + k * 2) * 0.35;
       }
     },

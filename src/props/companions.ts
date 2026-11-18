@@ -103,7 +103,7 @@ export function sleepingCat(): { group: Group; update(t: number): void } {
   const core = new Mesh(bodyGeo, skin);
   core.castShadow = true;
   core.receiveShadow = true;
-  body.add(core, shellFur(bodyGeo, coat, noise, 12, 0.008));
+  body.add(core, shellFur(bodyGeo, coat, noise, 9, 0.008));
   g.add(body);
 
   // Head tucked against the front-left of the body, resting on the paws.
@@ -112,7 +112,7 @@ export function sleepingCat(): { group: Group; update(t: number): void } {
   const hp = headGeo.attributes.position;
   for (let i = 0; i < hp.count; i++) hp.setXYZ(i, hp.getX(i) * 1.12, hp.getY(i) * 0.88, hp.getZ(i));
   headGeo.computeVertexNormals();
-  head.add(new Mesh(headGeo, skin), shellFur(headGeo, coat, noise, 8, 0.004));
+  head.add(new Mesh(headGeo, skin), shellFur(headGeo, coat, noise, 6, 0.004));
   const ear = new ConeGeometry(0.017, 0.03, 12);
   const earInner = new MeshStandardMaterial({ color: '#e7a9a0', roughness: 0.8 });
   for (const s of [-1, 1]) {
@@ -165,7 +165,7 @@ export function sleepingCat(): { group: Group; update(t: number): void } {
     }
   }
   tailGeo.computeVertexNormals();
-  g.add(new Mesh(tailGeo, skin), shellFur(tailGeo, coat, noise, 8, 0.006));
+  g.add(new Mesh(tailGeo, skin), shellFur(tailGeo, coat, noise, 6, 0.006));
 
   return {
     group: g,
