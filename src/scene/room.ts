@@ -222,7 +222,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   g.add(frame);
   const pane = new Mesh(
     new PlaneGeometry(ww, wh),
-    new MeshPhysicalMaterial({ color: '#000000', roughness: 0.04, metalness: 0, transparent: true, opacity: 1, depthWrite: false, envMapIntensity: 0.35, blending: AdditiveBlending }),
+    new MeshPhysicalMaterial({ color: '#000000', roughness: 0.34, metalness: 0, specularIntensity: 0.3, transparent: true, opacity: 1, depthWrite: false, envMapIntensity: 0.35, blending: AdditiveBlending }),
   );
   pane.position.set(wx, wy, fz - 0.01);
   pane.name = 'window_glass';
@@ -284,8 +284,8 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
 
   // Desk lamp (warm practical light) by the window.
   // Jointed desk lamp: weighted base, two arms with knuckles, bell shade with a pale inside.
-  const lampMat = new MeshPhysicalMaterial({ color: '#25211e', roughness: 0.3, metalness: 0.75, clearcoat: 0.6, clearcoatRoughness: 0.2 });
-  const brassLamp = new MeshPhysicalMaterial({ color: '#c8964a', roughness: 0.28, metalness: 1 });
+  const lampMat = new MeshPhysicalMaterial({ color: '#25211e', roughness: 0.38, metalness: 0.75, clearcoat: 0.45, clearcoatRoughness: 0.35 });
+  const brassLamp = new MeshPhysicalMaterial({ color: '#c8964a', roughness: 0.42, metalness: 1 });
   const lamp = new Group();
   lamp.name = 'lamp';
   const lx = -1.2;
@@ -313,11 +313,11 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   };
   const shadeDir = new Vector3(-0.35, -1, 0.3).normalize();
   const shadeProfile = [[0.014, 0.0], [0.03, -0.018], [0.06, -0.07], [0.082, -0.1], [0.086, -0.108]].map(([x, y]) => new Vector2(x, y));
-  const enamel = new MeshPhysicalMaterial({ color: '#1d2a22', roughness: 0.5, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.15, envMapIntensity: 0.5, side: DoubleSide });
+  const enamel = new MeshPhysicalMaterial({ color: '#1d2a22', roughness: 0.5, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.32, envMapIntensity: 0.5, side: DoubleSide });
   const shadeOut = new Mesh(new LatheGeometry(shadeProfile, 48), enamel);
   const shadeIn = new Mesh(
     new LatheGeometry(shadeProfile.map((v) => new Vector2(v.x - 0.002, v.y)), 48),
-    new MeshStandardMaterial({ color: '#efe6d4', emissive: '#ff9a40', emissiveIntensity: 0.45, roughness: 0.6, side: DoubleSide }),
+    new MeshStandardMaterial({ color: '#efe6d4', emissive: '#ff9a40', emissiveIntensity: 0.55, roughness: 0.85, side: DoubleSide }),
   );
   const shade = new Group();
   shade.add(shadeOut, shadeIn);
@@ -331,9 +331,9 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   collar.position.y = -0.012;
   shade.add(rim, collar);
   // Filament bulb: warm glass globe with a brighter core.
-  const bulb = new Mesh(new SphereGeometry(0.022, 20, 14), new MeshBasicMaterial({ color: new Color('#ffb860').multiplyScalar(3.5), toneMapped: false }));
+  const bulb = new Mesh(new SphereGeometry(0.022, 20, 14), new MeshBasicMaterial({ color: new Color('#ffb860').multiplyScalar(1.7), toneMapped: false }));
   bulb.position.copy(p2).addScaledVector(shadeDir, 0.06);
-  const core = new Mesh(new SphereGeometry(0.008, 12, 8), new MeshBasicMaterial({ color: new Color('#fff0c8').multiplyScalar(9), toneMapped: false }));
+  const core = new Mesh(new SphereGeometry(0.008, 12, 8), new MeshBasicMaterial({ color: new Color('#ffe0a8').multiplyScalar(2.4), toneMapped: false }));
   core.position.copy(bulb.position);
   base.castShadow = true;
   // Balance springs beside the lower arm, a rocker switch on the base and a cloth flex.
@@ -370,17 +370,17 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   print.name = 'painting_knight';
   print.position.set(0.66, 1.9, wallZ + 0.02);
   g.add(print);
-  const brassP = new MeshPhysicalMaterial({ color: '#c8964a', roughness: 0.25, metalness: 1 });
+  const brassP = new MeshPhysicalMaterial({ color: '#c8964a', roughness: 0.42, metalness: 1 });
   const picLight = new Mesh(new CylinderGeometry(0.011, 0.011, 0.15, 20), brassP);
   picLight.rotation.z = Math.PI / 2;
   picLight.position.set(0.66, 1.9 + printH / 2 + fb + 0.035, wallZ + 0.09);
   const picArm = new Mesh(new CylinderGeometry(0.004, 0.004, 0.08, 10), brassP);
   picArm.rotation.x = Math.PI / 2 - 0.4;
   picArm.position.set(0.66, 1.9 + printH / 2 + fb + 0.02, wallZ + 0.05);
-  const picGlow = new Mesh(new BoxGeometry(0.12, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffd9a0').multiplyScalar(3), toneMapped: false }));
+  const picGlow = new Mesh(new BoxGeometry(0.12, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffd9a0').multiplyScalar(1.5), toneMapped: false }));
   picGlow.position.set(0.66, picLight.position.y - 0.012, wallZ + 0.09);
   g.add(picLight, picArm, picGlow);
-  const picSpot = new SpotLight('#ffcf90', 1.6, 0.8, 0.9, 0.8, 1.5);
+  const picSpot = new SpotLight('#ffcf90', 1.4, 0.9, 0.95, 1, 1.4);
   picSpot.position.copy(picGlow.position);
   picSpot.target.position.set(0.66, 1.86, wallZ);
   g.add(picSpot, picSpot.target);
@@ -391,10 +391,10 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
 
   // Warm LED strips under the shelf boards.
   for (const y of [ROOM.shelfLow, ROOM.shelfHigh]) {
-    const strip = new Mesh(new BoxGeometry(rx1 - rx0 - 0.04, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffcf8a').multiplyScalar(2.5), toneMapped: false }));
+    const strip = new Mesh(new BoxGeometry(rx1 - rx0 - 0.04, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffcf8a').multiplyScalar(1.25), toneMapped: false }));
     strip.position.set((rx0 + rx1) / 2, y - 0.033, wallZ + sd - 0.04);
     g.add(strip);
-    const l = new PointLight('#ffb050', 0.6, 1.2, 2);
+    const l = new PointLight('#ffb050', 0.5, 1.3, 2);
     l.position.set((rx0 + rx1) / 2 - 0.1, y - 0.06, wallZ + sd - 0.05);
     g.add(l);
   }
@@ -423,12 +423,13 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       m.position.set((rx0 + rx1) / 2, y - 0.03 - 0.06, wallZ + 0.002);
     }, 0.45);
   }
-  const lampLight = new PointLight('#ff9a3c', 1.9, 4, 2);
+  const lampLight = new PointLight('#ff9a3c', 1.75, 4, 1.7);
   lampLight.position.copy(bulb.position).addScaledVector(shadeDir, 0.03);
   lampLight.castShadow = true;
   lampLight.shadow.mapSize.set(512, 512);
   lampLight.shadow.bias = -0.002;
-  lampLight.shadow.radius = 4;
+  lampLight.shadow.radius = 9;
+  lampLight.shadow.blurSamples = 12;
   g.add(lampLight);
 
   // Sun through the window (direction from suncalc), plus sky ambient and a soft room fill.
@@ -439,7 +440,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   sun.shadow.mapSize.set(opts.shadowMapSize, opts.shadowMapSize);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
-  sun.shadow.radius = 4;
+  sun.shadow.radius = 5;
   const sc = sun.shadow.camera;
   sc.left = -2.8; sc.right = 2.8; sc.top = 2.6; sc.bottom = -2.6; sc.near = 0.5; sc.far = 14;
   sun.name = 'sun';
@@ -449,14 +450,14 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   g.add(hemi);
 
   // Warm overhead key (practical bounce), stronger by day, lamp-coloured at night.
-  const key = new SpotLight(palette.key, 8, 5, 0.8, 0.75, 1.4);
+  const key = new SpotLight(palette.key, 8, 5, 0.85, 1, 1.4);
   key.position.set(-0.4, 2.4, 1.4);
   key.target.position.set(-0.05, ROOM.deskTop, -0.1);
   key.castShadow = true;
   key.shadow.mapSize.set(opts.shadowMapSize / 2, opts.shadowMapSize / 2);
   key.shadow.bias = -0.0005;
   key.shadow.normalBias = 0.02;
-  key.shadow.radius = 5;
+  key.shadow.radius = 8;
   g.add(key, key.target);
 
   const fill = new DirectionalLight(palette.fill, 0.6);
@@ -475,7 +476,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
     lampGroup: lamp,
     toggleLamp() {
       lampOn = !lampOn;
-      lampLight.intensity = lampOn ? 1.9 : 0;
+      lampLight.intensity = lampOn ? 1.75 : 0;
       bulbMat.color.copy(bulbOn).multiplyScalar(lampOn ? 1 : 0.02);
       return lampOn;
     },

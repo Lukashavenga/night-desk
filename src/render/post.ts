@@ -39,10 +39,11 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
 
   const bloom = new BloomEffect({
     mipmapBlur: true,
-    luminanceThreshold: 0.75,
-    luminanceSmoothing: 0.3,
-    intensity: q.tier === 'high' ? 1.6 : 1.1,
-    radius: q.tier === 'high' ? 0.75 : 0.6,
+    // Soft, wide halo instead of tight stars: a gentler knee, less gain, a bigger radius.
+    luminanceThreshold: 0.8,
+    luminanceSmoothing: 0.45,
+    intensity: q.tier === 'high' ? 1.3 : 0.9,
+    radius: q.tier === 'high' ? 0.88 : 0.75,
     levels: q.tier === 'high' ? 8 : 5,
     kernelSize: KernelSize.MEDIUM,
   });

@@ -75,7 +75,7 @@ function fairyLights(): { group: Group; update(t: number, boost: number): void }
   const curve = new CatmullRomCurve3(pts);
   const wireMat = new MeshStandardMaterial({ color: '#2a2018', roughness: 0.5 });
   g.add(new Mesh(new TubeGeometry(curve, 900, 0.0011, 4, false), wireMat));
-  const brass = new MeshPhysicalMaterial({ color: '#c99a4e', metalness: 1, roughness: 0.3 });
+  const brass = new MeshPhysicalMaterial({ color: '#c99a4e', metalness: 1, roughness: 0.42 });
   for (const h of hooks) {
     const hook = new Mesh(new TorusGeometry(0.006, 0.0014, 6, 12, Math.PI * 1.4), brass);
     hook.position.copy(h).add(new Vector3(0, -0.002, 0));
@@ -90,7 +90,7 @@ function fairyLights(): { group: Group; update(t: number, boost: number): void }
   const globeGeo = new SphereGeometry(0.0062, 12, 10);
   const sockets = new InstancedMesh(socketGeo, new MeshStandardMaterial({ color: '#1a1612', roughness: 0.4 }), n);
   const globes = new InstancedMesh(globeGeo, new MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), n);
-  const halo = new InstancedMesh(new SphereGeometry(0.0095, 10, 8), new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.18, depthWrite: false, toneMapped: false }), n);
+  const halo = new InstancedMesh(new SphereGeometry(0.014, 10, 8), new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.16, depthWrite: false, toneMapped: false }), n);
   const m = new Matrix4();
   const phases: number[] = [];
   const base: Color[] = [];
@@ -109,7 +109,7 @@ function fairyLights(): { group: Group; update(t: number, boost: number): void }
   g.add(sockets, globes, halo);
   // Two soft lights so the string actually warms the wall.
   for (const k of [0.2, 0.7]) {
-    const l = new PointLight('#ffb060', 0.8, 2.2, 2);
+    const l = new PointLight('#ffb060', 0.75, 2.4, 1.6);
     l.position.copy(curve.getPointAt(k)).add(new Vector3(0, -0.06, 0.12));
     g.add(l);
   }
@@ -119,8 +119,8 @@ function fairyLights(): { group: Group; update(t: number, boost: number): void }
     update(t, boost) {
       for (let i = 0; i < n; i++) {
         const tw = 0.82 + 0.18 * Math.sin(t * (0.8 + (phases[i] % 1.2)) + phases[i]) + boost * (0.5 + 0.5 * Math.sin(t * 20 + i));
-        globes.setColorAt(i, c.copy(base[i]).multiplyScalar(2.2 * tw));
-        halo.setColorAt(i, c.copy(base[i]).multiplyScalar(1.2 * tw));
+        globes.setColorAt(i, c.copy(base[i]).multiplyScalar(1.45 * tw));
+        halo.setColorAt(i, c.copy(base[i]).multiplyScalar(1.1 * tw));
       }
       globes.instanceColor!.needsUpdate = true;
       halo.instanceColor!.needsUpdate = true;
@@ -132,7 +132,7 @@ function fairyLights(): { group: Group; update(t: number, boost: number): void }
 function neonSign(): { group: Group; update(t: number): void; buzz(now: number): void } {
   const g = new Group();
   const L = 0.5;
-  const brass = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.3 });
+  const brass = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.44 });
   const shade = new Mesh(new CylinderGeometry(0.032, 0.032, L, 24, 1, false, Math.PI * 0.15, Math.PI * 1.3).rotateZ(Math.PI / 2), brass);
   shade.rotation.x = -0.5;
   g.add(shade);
@@ -144,12 +144,12 @@ function neonSign(): { group: Group; update(t: number): void; buzz(now: number):
     arm.position.set(side * (L / 2 - 0.08), 0.02, -0.06);
     g.add(cap, arm);
   }
-  const mat = new MeshBasicMaterial({ color: new Color('#ffcf88').multiplyScalar(3.2), toneMapped: false });
+  const mat = new MeshBasicMaterial({ color: new Color('#ffcf88').multiplyScalar(1.5), toneMapped: false });
   const glowStrip = new Mesh(new BoxGeometry(L - 0.04, 0.006, 0.012), mat);
   glowStrip.position.set(0, -0.026, 0.012);
   g.add(glowStrip);
   const lights = [-0.16, 0.16].map((x) => {
-    const l = new SpotLight('#ffbf6a', 1.1, 1.6, 0.95, 0.85, 1.6);
+    const l = new SpotLight('#ffbf6a', 1.0, 1.8, 1.0, 1, 1.4);
     l.position.set(x, -0.03, 0.06);
     l.target.position.set(x, -0.4, -0.05);
     g.add(l, l.target);
@@ -163,7 +163,7 @@ function neonSign(): { group: Group; update(t: number): void; buzz(now: number):
       if (t > flickerUntil + 8 && Math.random() < 0.001) flickerUntil = t + 0.35 + Math.random() * 0.3;
       const on = t < flickerUntil ? (Math.random() > 0.5 ? 1 : 0.35) : 1;
       mat.color.copy(base).multiplyScalar(on);
-      for (const l of lights) l.intensity = 1.1 * on;
+      for (const l of lights) l.intensity = 1.0 * on;
     },
     buzz(now) {
       flickerUntil = now + 0.7;
@@ -174,12 +174,12 @@ function neonSign(): { group: Group; update(t: number): void; buzz(now: number):
 /** A fat church candle on a brass holder, wax drips, a flickering flame and warm light. */
 function candle(): { group: Group; update(t: number): void } {
   const g = new Group();
-  const brass = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.32 });
+  const brass = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 1, roughness: 0.44 });
   g.add(new Mesh(new CylinderGeometry(0.05, 0.058, 0.012, 32), brass));
   const dish = new Mesh(new CylinderGeometry(0.045, 0.04, 0.01, 32), brass);
   dish.position.y = 0.011;
   g.add(dish);
-  const wax = new MeshPhysicalMaterial({ color: '#efe3c8', roughness: 0.55, sheen: 0.4, sheenColor: '#ffd9a0', emissive: '#ff9a40', emissiveIntensity: 0.08 });
+  const wax = new MeshPhysicalMaterial({ color: '#efe3c8', roughness: 0.55, sheen: 0.4, sheenColor: '#ffd9a0', emissive: '#ff9a40', emissiveIntensity: 0.1, specularIntensity: 0.4 });
   const body = new Mesh(new CylinderGeometry(0.028, 0.03, 0.13, 28), wax);
   body.position.y = 0.081;
   body.castShadow = true;
@@ -194,19 +194,23 @@ function candle(): { group: Group; update(t: number): void } {
   const wick = new Mesh(new CylinderGeometry(0.0012, 0.0012, 0.012, 6), new MeshStandardMaterial({ color: '#111' }));
   wick.position.y = 0.152;
   g.add(wick);
-  const flameMat = new MeshBasicMaterial({ color: new Color('#ffb04a').multiplyScalar(6), toneMapped: false });
+  const flameMat = new MeshBasicMaterial({ color: new Color('#ffb04a').multiplyScalar(2.6), toneMapped: false });
   const flame = new Mesh(new SphereGeometry(0.008, 12, 8), flameMat);
   flame.position.y = 0.168;
   g.add(flame);
-  const light = new PointLight('#ff9a40', 0.9, 1.8, 2);
-  light.position.y = 0.2;
+  // Soft glow around the flame so it reads as a warm haze, not a hot pinpoint.
+  const flameGlow = new Mesh(new SphereGeometry(0.03, 16, 12), new MeshBasicMaterial({ color: new Color('#ff9a40').multiplyScalar(0.5), transparent: true, opacity: 0.22, depthWrite: false, blending: AdditiveBlending, toneMapped: false }));
+  flameGlow.position.y = 0.172;
+  g.add(flameGlow);
+  const light = new PointLight('#ff9a40', 0.8, 2, 1.6);
+  light.position.y = 0.23;
   g.add(light);
   g.name = 'candle';
   return {
     group: g,
     update(t) {
       const f = 0.85 + 0.1 * Math.sin(t * 11) + 0.05 * Math.sin(t * 27 + 1.7) + (Math.random() - 0.5) * 0.05;
-      light.intensity = 0.9 * f;
+      light.intensity = 0.8 * f;
       flame.scale.set(1, 2 * f, 1);
       flame.position.x = Math.sin(t * 3) * 0.0015;
     },
@@ -275,7 +279,7 @@ function photoFrame(url: string = kittensUrl, w = 0.13, h = 0.18): Group {
   tex.colorSpace = SRGBColorSpace;
   const photo = new Mesh(new PlaneGeometry(w - b * 2, h - b * 2), new MeshStandardMaterial({ map: tex, roughness: 0.6 }));
   photo.position.z = 0.002;
-  const glass = new Mesh(new PlaneGeometry(w - b * 2, h - b * 2), new MeshPhysicalMaterial({ color: '#000', roughness: 0.05, transparent: true, opacity: 0.12, clearcoat: 1 }));
+  const glass = new Mesh(new PlaneGeometry(w - b * 2, h - b * 2), new MeshPhysicalMaterial({ color: '#000', roughness: 0.16, transparent: true, opacity: 0.12, clearcoat: 1, clearcoatRoughness: 0.22, specularIntensity: 0.6 }));
   glass.position.z = 0.005;
   g.add(photo, glass);
   const leg = new Mesh(new BoxGeometry(0.02, 0.14, 0.006), wood);
