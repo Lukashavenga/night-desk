@@ -156,30 +156,186 @@ function handleGeometry(): BufferGeometry {
   return g;
 }
 
-/** Coffee top: radial crema at the wall, a few bubbles, darker centre. Planar UVs. */
-function coffeeTexture(): CanvasTexture {
-  const S = 512, C = S / 2;
-  const [c, ctx] = canvas(S, S);
-  const g = ctx.createRadialGradient(C, C, 0, C, C, C);
-  g.addColorStop(0, '#2c180b');
-  g.addColorStop(0.7, '#3b2414');
-  g.addColorStop(0.86, '#462a16');
-  g.addColorStop(0.935, '#6a4325');
-  g.addColorStop(0.975, '#94683e');
-  g.addColorStop(1, '#a87a4c');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, S, S);
+/** Coffee top textures (planar UVs, centre = 0.5,0.5, edge of the meniscus = radius 1):
+ *  `map` dark glossy body, hazel crema ring with tiger mottling and a faint drifting swirl, microfoam at the wall;
+ *  `surf` packs clearcoat (R: glossy body only) and roughness (G: body glassy, crema satin, foam matte);
+ *  `bump` lifts the foam ring and the bubbles. */
+function coffeeTextures(): { map: CanvasTexture; surf: CanvasTexture; bump: CanvasTexture } {
+  const S = 1024, C = S / 2;
+  const [mc, m] = canvas(S, S);
+  const [sc, s] = canvas(S, S);
+  const [bc, b] = canvas(S, S);
   const r = rng(11);
-  // Fine crema mottling and micro-bubbles hugging the wall.
-  for (let i = 0; i < 900; i++) {
+  // Wobbly crema boundary: radius fraction as a function of angle.
+  const ph = [r() * 6, r() * 6, r() * 6];
+  const edge = (a: number) => 0.735 + 0.03 * Math.sin(a * 3 + ph[0]) + 0.018 * Math.sin(a * 7 + ph[1]) + 0.01 * Math.sin(a * 13 + ph[2]);
+  const blob = (ctx: CanvasRenderingContext2D, rf: (a: number) => number, fresh = true) => {
+    if (fresh) ctx.beginPath();
+    for (let i = 0; i <= 180; i++) {
+      const a = (i / 180) * Math.PI * 2;
+      const d = rf(a) * C;
+      if (i === 0) ctx.moveTo(C + Math.cos(a) * d, C + Math.sin(a) * d);
+      else ctx.lineTo(C + Math.cos(a) * d, C + Math.sin(a) * d);
+    }
+    ctx.closePath();
+  };
+
+  // --- Colour. Body: near-black espresso with a warm red-brown lift towards the crema.
+  let g = m.createRadialGradient(C, C, 0, C, C, C);
+  g.addColorStop(0, '#0f0603');
+  g.addColorStop(0.45, '#160904');
+  g.addColorStop(0.68, '#241106');
+  g.addColorStop(0.76, '#3a1c0b');
+  g.addColorStop(1, '#4a250e');
+  m.fillStyle = g;
+  m.fillRect(0, 0, S, S);
+  // Crema: everything outside the wobbly edge, hazel getting paler and finer towards the wall.
+  m.save();
+  m.beginPath();
+  m.rect(0, 0, S, S);
+  blob(m, edge, false);
+  m.clip('evenodd');
+  g = m.createRadialGradient(C, C, C * 0.68, C, C, C);
+  g.addColorStop(0, '#5e3a1e');
+  g.addColorStop(0.3, '#7e5432');
+  g.addColorStop(0.62, '#9a6d46');
+  g.addColorStop(0.85, '#b48c64');
+  g.addColorStop(1, '#c9a882');
+  m.fillStyle = g;
+  m.fillRect(0, 0, S, S);
+  // Tiger striping: soft darker and lighter arcs running round the ring.
+  m.lineCap = 'round';
+  m.filter = 'blur(2px)';
+  for (let i = 0; i < 320; i++) {
     const a = r() * Math.PI * 2;
-    const d = C * (0.92 + Math.sqrt(r()) * 0.08);
-    ctx.fillStyle = r() < 0.55 ? 'rgba(196,156,108,0.35)' : 'rgba(60,34,16,0.3)';
-    ctx.beginPath();
-    ctx.arc(C + Math.cos(a) * d, C + Math.sin(a) * d, 0.5 + r() * r() * 1.8, 0, Math.PI * 2);
-    ctx.fill();
+    const d = C * (0.74 + r() * 0.22);
+    const len = 0.04 + r() * 0.14;
+    m.strokeStyle = r() < 0.5 ? `rgba(70,40,18,${0.08 + r() * 0.12})` : `rgba(220,190,150,${0.06 + r() * 0.1})`;
+    m.lineWidth = 2 + r() * 5;
+    m.beginPath();
+    m.arc(C, C, d, a, a + len);
+    m.stroke();
   }
-  return toTexture(c);
+  m.restore();
+  // A faint wisp of crema drifting into the dark body: a loose spiral, barely there (faint latte art).
+  m.save();
+  m.filter = 'blur(6px)';
+  m.lineCap = 'round';
+  for (let k = 0; k < 3; k++) {
+    m.strokeStyle = `rgba(150,96,50,${0.22 - k * 0.05})`;
+    m.lineWidth = 16 - k * 4;
+    m.beginPath();
+    for (let i = 0; i <= 60; i++) {
+      const t = i / 60;
+      const a = 0.6 + t * 4.2 + k * 0.15;
+      const d = C * (0.74 - t * 0.5 - k * 0.03);
+      if (i === 0) m.moveTo(C + Math.cos(a) * d, C + Math.sin(a) * d);
+      else m.lineTo(C + Math.cos(a) * d, C + Math.sin(a) * d);
+    }
+    m.stroke();
+  }
+  m.restore();
+  // Soft feather where crema meets coffee so the edge reads as liquid, not a decal.
+  m.save();
+  m.filter = 'blur(5px)';
+  m.strokeStyle = 'rgba(90,50,20,0.55)';
+  m.lineWidth = 10;
+  blob(m, edge);
+  m.stroke();
+  m.restore();
+
+  // --- Surface: R = clearcoat amount, G = roughness. Body glassy, crema satin, foam matte.
+  s.fillStyle = 'rgb(255,44,0)';
+  s.fillRect(0, 0, S, S);
+  s.save();
+  s.filter = 'blur(4px)';
+  s.beginPath();
+  s.rect(0, 0, S, S);
+  blob(s, edge, false);
+  g = s.createRadialGradient(C, C, C * 0.7, C, C, C);
+  g.addColorStop(0, 'rgb(70,95,0)');
+  g.addColorStop(0.75, 'rgb(40,130,0)');
+  g.addColorStop(1, 'rgb(20,165,0)');
+  s.fillStyle = g;
+  s.fill('evenodd');
+  s.restore();
+
+  // --- Bump: foam ring raised with fine noise.
+  b.fillStyle = 'rgb(110,110,110)';
+  b.fillRect(0, 0, S, S);
+  b.save();
+  b.filter = 'blur(3px)';
+  b.beginPath();
+  b.rect(0, 0, S, S);
+  blob(b, edge, false);
+  b.fillStyle = 'rgb(150,150,150)';
+  b.fill('evenodd');
+  b.restore();
+  for (let i = 0; i < 5000; i++) {
+    const a = r() * Math.PI * 2;
+    const d = C * (0.76 + Math.sqrt(r()) * 0.24);
+    const v = 130 + Math.floor(r() * 80);
+    b.fillStyle = `rgb(${v},${v},${v})`;
+    b.beginPath();
+    b.arc(C + Math.cos(a) * d, C + Math.sin(a) * d, 0.8 + r() * 1.4, 0, Math.PI * 2);
+    b.fill();
+  }
+
+  // --- Microfoam: dense pale speckle hugging the wall.
+  for (let i = 0; i < 2600; i++) {
+    const a = r() * Math.PI * 2;
+    const d = C * (0.9 + Math.pow(r(), 0.5) * 0.1);
+    m.fillStyle = r() < 0.6 ? `rgba(232,204,160,${0.25 + r() * 0.35})` : `rgba(120,74,36,${0.2 + r() * 0.25})`;
+    m.beginPath();
+    m.arc(C + Math.cos(a) * d, C + Math.sin(a) * d, 0.7 + r() * r() * 2, 0, Math.PI * 2);
+    m.fill();
+  }
+
+  // --- Bubbles: a few clusters in the crema, a couple stragglers on the body. Dark rim, pale cap, a glint.
+  const bubble = (x: number, y: number, rad: number) => {
+    m.fillStyle = 'rgba(70,38,16,0.7)';
+    m.beginPath();
+    m.arc(x, y, rad, 0, Math.PI * 2);
+    m.fill();
+    m.fillStyle = 'rgba(214,176,124,0.85)';
+    m.beginPath();
+    m.arc(x - rad * 0.08, y - rad * 0.08, rad * 0.78, 0, Math.PI * 2);
+    m.fill();
+    m.fillStyle = 'rgba(255,246,228,0.95)';
+    m.beginPath();
+    m.arc(x - rad * 0.32, y - rad * 0.32, Math.max(0.8, rad * 0.22), 0, Math.PI * 2);
+    m.fill();
+    const bg = b.createRadialGradient(x, y, 0, x, y, rad);
+    bg.addColorStop(0, 'rgb(250,250,250)');
+    bg.addColorStop(0.7, 'rgb(205,205,205)');
+    bg.addColorStop(1, 'rgba(150,150,150,0)');
+    b.fillStyle = bg;
+    b.beginPath();
+    b.arc(x, y, rad, 0, Math.PI * 2);
+    b.fill();
+    s.fillStyle = 'rgb(160,40,0)'; // wet glossy cap
+    s.beginPath();
+    s.arc(x, y, rad * 0.8, 0, Math.PI * 2);
+    s.fill();
+  };
+  for (let k = 0; k < 4; k++) {
+    const a0 = r() * Math.PI * 2;
+    const d0 = C * (0.8 + r() * 0.12);
+    for (let i = 0; i < 6 + Math.floor(r() * 8); i++) {
+      const a = a0 + (r() - 0.5) * 0.25;
+      const d = d0 + (r() - 0.5) * C * 0.08;
+      bubble(C + Math.cos(a) * d, C + Math.sin(a) * d, 2.5 + r() * r() * 9);
+    }
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = r() * Math.PI * 2;
+    const d = C * (0.55 + r() * 0.18);
+    bubble(C + Math.cos(a) * d, C + Math.sin(a) * d, 2 + r() * 3);
+  }
+
+  const surf = toTexture(sc, false);
+  const bump = toTexture(bc, false);
+  return { map: toTexture(mc), surf, bump };
 }
 
 /** A single drip streak from the rim: bead at the end, alpha only. */
@@ -199,40 +355,45 @@ function dripTexture(): CanvasTexture {
   return toTexture(c, false);
 }
 
-/** Wispy steam: blurred thin curling strokes, a few variants. */
+/** Wispy steam: two or three hair-thin curling threads that wander apart, softly blurred. */
 function steamTexture(seed: number): CanvasTexture {
-  const [c, ctx] = canvas(128, 256);
+  const W = 128, H = 384;
+  const [c, ctx] = canvas(W, H);
   const r = rng(seed);
-  ctx.filter = 'blur(5px)';
   ctx.lineCap = 'round';
-  for (let s = 0; s < 3; s++) {
-    ctx.strokeStyle = `rgba(255,255,255,${0.35 + r() * 0.3})`;
-    ctx.lineWidth = 5 + r() * 7;
-    ctx.beginPath();
-    let x = 50 + r() * 28;
-    ctx.moveTo(x, 246);
+  const threads = 2 + Math.floor(r() * 2);
+  for (let s = 0; s < threads; s++) {
+    let x = W / 2 + (r() - 0.5) * 14;
     const ph = r() * 6;
-    for (let y = 246; y > 10; y -= 8) {
-      x += Math.sin(y * 0.03 + ph) * 3.2 + (r() - 0.5) * 1.5;
-      ctx.lineTo(x, y);
+    const drift = (r() - 0.5) * 0.5;
+    const pts: [number, number][] = [];
+    for (let y = H - 8; y > 8; y -= 4) {
+      const k = 1 - y / H; // 0 at the bottom, 1 at the top
+      x += Math.sin(y * 0.045 + ph) * (0.6 + k * 2.4) + drift * k * 2;
+      pts.push([x, y]);
     }
-    ctx.stroke();
+    // Soft halo, then the fine thread on top.
+    for (const [blur, width, alpha] of [[6, 7, 0.22], [2, 2.2, 0.5]] as const) {
+      ctx.filter = `blur(${blur}px)`;
+      ctx.strokeStyle = `rgba(255,255,255,${alpha * (0.7 + r() * 0.3)})`;
+      ctx.lineWidth = width * (0.8 + r() * 0.5);
+      ctx.beginPath();
+      pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+      ctx.stroke();
+    }
   }
   ctx.filter = 'none';
   // Fade top and bottom so sprites never show an edge.
   ctx.globalCompositeOperation = 'destination-in';
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, 'rgba(0,0,0,0)');
-  g.addColorStop(0.3, 'rgba(0,0,0,1)');
-  g.addColorStop(0.8, 'rgba(0,0,0,1)');
+  g.addColorStop(0.35, 'rgba(0,0,0,1)');
+  g.addColorStop(0.85, 'rgba(0,0,0,1)');
   g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 256);
-  const t = new CanvasTexture(c);
-  return t;
+  ctx.fillRect(0, 0, W, H);
+  return new CanvasTexture(c);
 }
-
-
 
 /** Dark-glazed stoneware mug with coffee and rising steam. */
 export function mugWithSteam(particles: number): { group: Group; update(t: number, dt: number): void } {
@@ -308,16 +469,19 @@ export function mugWithSteam(particles: number): { group: Group; update(t: numbe
   hg.setAttribute('color', new BufferAttribute(hc, 3));
   g.add(shadow(new Mesh(hg, glaze)));
 
-  // --- Coffee: flat surface that climbs the wall into a meniscus. Planar UVs for the crema map.
+  // --- Coffee: glassy dark body that climbs the wall into a crema-coated meniscus. Planar UVs for the maps.
   const wallR = innerR(COFFEE_Y);
-  const cprof = [v(0, COFFEE_Y), v(wallR * 0.6, COFFEE_Y), v(wallR * 0.88, COFFEE_Y + 0.00005), v(wallR * 0.96, COFFEE_Y + 0.00025),
-    v(wallR * 0.99, COFFEE_Y + 0.0006), v(wallR + 0.0003, COFFEE_Y + 0.0011)];
+  const cprof = [v(0, COFFEE_Y - 0.0002), v(wallR * 0.5, COFFEE_Y - 0.00015), v(wallR * 0.75, COFFEE_Y), v(wallR * 0.88, COFFEE_Y + 0.0001),
+    v(wallR * 0.94, COFFEE_Y + 0.00035), v(wallR * 0.975, COFFEE_Y + 0.0008), v(wallR * 0.993, COFFEE_Y + 0.0014), v(wallR + 0.0003, COFFEE_Y + 0.0021)];
   const cg = new LatheGeometry(cprof, SEG);
   const cuv = cg.attributes.uv;
   const cpos = cg.attributes.position;
   for (let i = 0; i < cpos.count; i++) cuv.setXY(i, 0.5 + cpos.getX(i) / (2 * wallR + 0.0006), 0.5 + cpos.getZ(i) / (2 * wallR + 0.0006));
+  const ct = coffeeTextures();
   const coffee = new Mesh(cg, new MeshPhysicalMaterial({
-    map: coffeeTexture(), roughness: 0.07, clearcoat: 0.6, clearcoatRoughness: 0.04, ior: 1.34, specularIntensity: 0.8, side: DoubleSide,
+    map: ct.map, roughness: 1, roughnessMap: ct.surf, clearcoat: 0.3, clearcoatMap: ct.surf, clearcoatRoughness: 0.16,
+    // Kept satin rather than mirror: at the hero's grazing angle a mirror finish reflected the teal CRTs as water.
+    bumpMap: ct.bump, bumpScale: 0.6, ior: 1.34, specularIntensity: 0.55, specularColor: new Color('#ffd9b0'), side: DoubleSide,
   }));
   coffee.receiveShadow = true;
   g.add(coffee);
@@ -340,15 +504,15 @@ export function mugWithSteam(particles: number): { group: Group; update(t: numbe
   g.add(drip);
 
   // --- Steam: soft curling wisps that rise ~12 cm and fade out.
-  const texes = [steamTexture(3), steamTexture(17), steamTexture(29)];
-  const n = Math.max(5, Math.round(16 * particles));
+  const texes = [steamTexture(3), steamTexture(17), steamTexture(29), steamTexture(41)];
+  const n = Math.max(5, Math.round(14 * particles));
   const puffs: { s: Sprite; age: number; life: number; seed: number; x: number; z: number }[] = [];
   for (let i = 0; i < n; i++) {
-    const s = new Sprite(new SpriteMaterial({ map: texes[i % 3], transparent: true, depthWrite: false, opacity: 0, color: '#fff6ee' }));
-    s.center.set(0.5, 0.1);
+    const s = new Sprite(new SpriteMaterial({ map: texes[i % texes.length], transparent: true, depthWrite: false, opacity: 0, color: '#fff4ea' }));
+    s.center.set(0.5, 0.06);
     s.renderOrder = 2;
     g.add(s);
-    puffs.push({ s, age: (i / n) * 3.4, life: 3 + Math.random() * 1.2, seed: Math.random() * 10, x: 0, z: 0 });
+    puffs.push({ s, age: (i / n) * 4, life: 3.4 + Math.random() * 1.4, seed: Math.random() * 10, x: 0, z: 0 });
   }
   const respawn = (p: (typeof puffs)[number]) => {
     p.age = 0;
@@ -371,13 +535,13 @@ export function mugWithSteam(particles: number): { group: Group; update(t: numbe
         p.age += dt;
         if (p.age > p.life) respawn(p);
         const k = p.age / p.life;
-        const rise = 0.075 * k + 0.035 * k * k; // slows as it cools, ~11 cm total
-        const sway = Math.sin(t * 1.1 + p.seed + k * 5) * 0.01 * k;
-        p.s.position.set(p.x * (1 - k * 0.5) + sway, COFFEE_Y + 0.002 + rise, p.z + Math.cos(t * 0.8 + p.seed) * 0.006 * k);
-        const w = 0.018 + k * 0.03;
-        p.s.scale.set(w, w * 2.2, 1);
+        const rise = 0.07 * k + 0.04 * k * k; // slows as it cools, ~11 cm total
+        const sway = Math.sin(t * 0.9 + p.seed + k * 4) * 0.012 * k;
+        p.s.position.set(p.x * (1 - k * 0.4) + sway, COFFEE_Y + 0.001 + rise, p.z + Math.cos(t * 0.7 + p.seed) * 0.007 * k);
+        const w = 0.014 + k * 0.034;
+        p.s.scale.set(w, w * 3, 1);
         const mat = p.s.material as SpriteMaterial;
-        mat.opacity = smooth(0, 0.12, k) * Math.pow(1 - k, 1.6) * 0.12;
+        mat.opacity = smooth(0, 0.18, k) * Math.pow(1 - k, 1.4) * 0.14;
         mat.rotation = Math.sin(p.seed + k * 2) * 0.35;
       }
     },

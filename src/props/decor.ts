@@ -6,7 +6,6 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import booksUrl from '../../assets/textures/books.jpg';
-import kittensUrl from '../../assets/art/controller.jpg';
 import catsUrl from '../../assets/art/cats.jpg';
 import { ROOM } from '../scene/room';
 import { mechanicalKeyboard } from './keyboard';
@@ -262,7 +261,7 @@ function books(): Group {
 }
 
 /** Wooden desk frame with a photo, leaning on its easel stand. */
-function photoFrame(url: string = kittensUrl, w = 0.13, h = 0.18): Group {
+function photoFrame(url: string, w = 0.13, h = 0.18): Group {
   const g = new Group();
   const wood = new MeshPhysicalMaterial({ color: '#6a3e22', roughness: 0.4, clearcoat: 0.5 });
   const b = 0.014;
@@ -366,12 +365,6 @@ export function buildDecor(opts: { particles: number }): Decor {
 
   group.add(books());
 
-  // The controller photo stands back left of the mug, clear of it and the sketchbook.
-  const frame = photoFrame();
-  frame.position.set(-0.76, deskY, 0.19);
-  frame.name = 'photo_frame';
-  frame.rotation.y = 0.42;
-  group.add(frame);
   // The cats, framed under the desk lamp.
   const cats = photoFrame(catsUrl, 0.12, 0.16);
   cats.position.set(-1.0, deskY, 0.1);

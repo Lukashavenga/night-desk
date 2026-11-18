@@ -106,7 +106,7 @@ async function main(): Promise<void> {
 
   clock.group.name = 'led_clock';
   addContactShadows(scene, [
-    'viking', 'led_clock', 'mug', 'keyboard', 'photo_frame', 'photo_frame_cats', 'lamp', 'lucky_cat', 'goblin_mini',
+    'viking', 'led_clock', 'mug', 'keyboard', 'photo_frame_cats', 'lamp', 'lucky_cat', 'goblin_mini',
     'rubber_duck', 'cassettes', 'mouse', 'headphones', 'lantern', 'snow_globe', 'longship_model', 'sketchbook',
   ]);
 
