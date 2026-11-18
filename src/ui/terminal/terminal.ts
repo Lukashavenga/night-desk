@@ -9,6 +9,17 @@ import { feedback, isMuted, setMuted } from './feedback';
 import { icon, type IconName } from './icons';
 import './terminal.css';
 import dungeonUrl from '../../../assets/terminal/dungeon.png';
+import realmUrl from '../../../assets/terminal/realm.jpg';
+import eyesUrl from '../../../assets/channels/red-eye.jpg';
+
+/** Thin filigree corner (top-left orientation; CSS mirrors it). Static markup. */
+const ORN_C = `<svg viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 62V18C2 9 9 2 18 2h44"/><path d="M8 62V22c0-8 6-14 14-14h40"/><path d="M14 30c0-9 7-16 16-16M2 18c8 0 12 4 12 12M18 2c0 8 4 12 12 12"/><circle cx="14" cy="14" r="3"/><path d="M22 22l6 6M30 14c4 2 6 6 6 10M14 30c2 4 6 6 10 6"/></svg>`;
+/** Vertical vine flourish at the bottom of the rail. */
+const ORN_V = `<svg viewBox="0 0 40 90" width="40" height="90" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M20 0v90M20 20c-10 0-14 8-14 14M20 20c10 0 14 8 14 14M20 46c-8 2-12 8-12 14M20 46c8 2 12 8 12 14M20 70c-5 0-8 4-8 8M20 70c5 0 8 4 8 8"/><path d="M14 8l6-6 6 6-6 6z"/></svg>`;
+/** Occult sigil: circle, triangle, eye and crescents, drawn faintly behind the quest cards. */
+const SIGIL = `<svg viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="100" cy="100" r="92" stroke-dasharray="2 4"/><circle cx="100" cy="100" r="78"/><path d="M100 22L168 140H32Z"/><path d="M100 178L32 60h136Z" opacity="0.5"/><path d="M66 100c18-20 50-20 68 0-18 20-50 20-68 0Z"/><circle cx="100" cy="100" r="9"/><path d="M48 120a14 14 0 1 0 0-26 11 11 0 1 1 0 26ZM152 94a14 14 0 1 0 0 26 11 11 0 1 1 0-26Z"/><path d="M100 0v22M100 178v22M0 100h22M178 100h22"/></svg>`;
+/** Pixel silhouette of a ruined castle on a crag (bottom-right of the quest window). */
+const RUIN = `<svg viewBox="0 0 160 90" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true"><path d="M0 90V80h6v-4h8v-6h6v-4h8V50h-2v-4h2v-2h2v2h2v-2h2v2h2v4h-2v18h4V40h-2v-4h2v-3h2v3h2v-3h2v3h2v4h-2v20h6V30h-3v-5h3v-3h2v3h2v-3h2v3h2v-3h2v3h3v5h-3v6l2-12h1l2-6 2 6h1l2 12V30h-3v-5h3v-3h2v3h2v-3h2v3h3v5h-3v34h8V52h-2v-4h2v-2h2v2h2v-2h2v2h2v4h-2v14h8v4h8v6h10v4h12v10Z"/><path d="M58 90V74q8-10 16 0v16Zm26 0V76q6-8 12 0v14ZM38 60h3v5h-3Zm10-10h3v5h-3Zm28-12h3v6h-3Zm26 4h3v6h-3Z" fill="#000" opacity="0.55"/></svg>`;
 
 type View = 'quests' | 'scrolls' | 'inbox' | 'vault' | 'usage';
 type Modal = { kind: 'inspect'; id: string } | { kind: 'edit'; id?: string; prefill?: string } | { kind: 'note'; id?: string; prefill?: string };
@@ -24,17 +35,17 @@ const ATT: Record<AttentionKey, { label: string; glyph: string; cls: string; cap
 };
 
 const VIEWS: { id: View; label: string; file: string; key: string; icon: IconName }[] = [
-  { id: 'quests', label: 'QUESTS', file: 'QUESTS.EXE', key: '1', icon: 'code' },
-  { id: 'scrolls', label: 'SCROLLS', file: 'SCROLLS.TXT', key: '2', icon: 'scroll' },
-  { id: 'inbox', label: 'INVENTORY', file: 'INVENTORY.DAT', key: '3', icon: 'chest' },
-  { id: 'vault', label: 'VAULT', file: 'VAULT.SYS', key: '4', icon: 'vault' },
-  { id: 'usage', label: 'MANA', file: 'MANA.MON', key: '5', icon: 'mana' },
+  { id: 'quests', label: 'QUESTS', file: 'QUESTS.EXE // PROJECTS', key: '1', icon: 'folder' },
+  { id: 'scrolls', label: 'SCROLLS', file: 'SCROLLS.TXT // NOTES', key: '2', icon: 'book' },
+  { id: 'inbox', label: 'INVENTORY', file: 'INVENTORY.DAT // INBOX', key: '3', icon: 'sword' },
+  { id: 'vault', label: 'VAULT', file: 'VAULT.SYS // ARCHIVE', key: '4', icon: 'crystal' },
+  { id: 'usage', label: 'MANA', file: 'MANA.MON // USAGE', key: '5', icon: 'flask' },
 ];
 
 const SIDE: { id: SideWin; file: string; icon: IconName }[] = [
   { id: 'omen', file: 'OMEN.TXT', icon: 'scroll' },
-  { id: 'sky', file: 'SKY.SYS', icon: 'sky' },
-  { id: 'ledger', file: 'LEDGER.DAT', icon: 'ledger' },
+  { id: 'sky', file: 'SKY.SYS // WEATHER', icon: 'sky' },
+  { id: 'ledger', file: 'LEDGER.DAT // SCHEDULE', icon: 'ledger' },
   { id: 'log', file: 'CHRONICLE.LOG', icon: 'quill' },
 ];
 
@@ -197,15 +208,24 @@ export class Terminal {
     this.root.innerHTML = `
       <div class="tm-screen">
         <div class="tm-boot" aria-hidden="true"></div>
+        <nav class="tm-rail" aria-label="Sections">
+          <span class="tm-railmark">${icon('eye', 30)}</span>
+          ${VIEWS.map((v) => `<button class="tm-railbtn" data-view="${v.id}" title="${v.label} (${v.key})" aria-label="${v.label}">${icon(v.icon, 30)}</button>`).join('')}
+          <button class="tm-railbtn" data-act="sound" title="Sound" aria-label="Toggle sound">${icon('gear', 30)}</button>
+          <span class="tm-railorn">${ORN_V}</span>
+        </nav>
+        <span class="tm-orn tl">${ORN_C}</span><span class="tm-orn tr">${ORN_C}</span><span class="tm-orn bl">${ORN_C}</span><span class="tm-orn br">${ORN_C}</span>
         <header class="tm-menubar"></header>
         <div class="tm-desktop" style="--wall:url(${dungeonUrl})">
           <section class="tm-realm" aria-label="The realm">
-            <img class="tm-realmart" src="${dungeonUrl}" alt="" />
+            <img class="tm-realmart" src="${realmUrl}" alt="" />
             <div class="tm-realmfade"></div>
             <div class="tm-narrate"><span class="tm-nc tl"></span><span class="tm-nc tr"></span><span class="tm-nc bl"></span><span class="tm-nc br"></span><p class="tm-ntext"></p></div>
+            <img class="tm-realmeyes" src="${eyesUrl}" alt="" />
+            <span class="tm-orn sm tl">${ORN_C}</span><span class="tm-orn sm tr">${ORN_C}</span>
             <div class="tm-realmtag">THE_REALM.PCX</div>
           </section>
-          ${this.win('main', 'QUESTS.EXE', 'code', `<div class="tm-tabs" role="tablist"></div><div class="tm-toolbar"></div><div class="tm-content" tabindex="-1"></div>`, 'tm-main', ['min', 'max', 'close'])}
+          ${this.win('main', 'QUESTS.EXE', 'code', `<div class="tm-sigil" aria-hidden="true">${SIGIL}</div><div class="tm-ruin" aria-hidden="true">${RUIN}</div><div class="tm-tabs" role="tablist"></div><div class="tm-toolbar"></div><div class="tm-content" tabindex="-1"></div>`, 'tm-main', ['min', 'max', 'close'])}
           <div class="tm-side">${SIDE.map((s, i) => this.win(s.id, s.file, s.icon, `<div class="tm-sidebody" data-side="${s.id}"></div>`, `tm-sidewin`).replace('class="tm-win', `style="--d:${0.12 + (i + 1) * 0.09}s" class="tm-win`)).join('')}</div>
         </div>
         <footer class="tm-taskbar">
@@ -387,7 +407,8 @@ export class Terminal {
     const w = this.weather;
     const u = this.state.usage;
     el.innerHTML = `
-      <div class="tm-logo"><span class="tm-logomark">${icon('d20', 22)}</span><b>NIGHT//DESK</b></div>
+      <div class="tm-logo"><span class="tm-jp">ナイト・デスク</span><b>NIGHT//DESK</b></div>
+      <div class="tm-board"><span class="tm-pipe"></span>PROJECT BOARD // v0.9.3</div>
       <div class="tm-clocks" aria-label="World clocks"></div>
       <div class="tm-mwx">${w ? `<span class="g">${WX[w.kind].glyph}</span><b>${Math.round(w.temp)}°</b><span class="dim">${WX[w.kind].text}</span>` : '<span class="dim">no signal</span>'}</div>
       ${u ? `<div class="tm-mmana" title="Claude usage"><span>SES</span>${meter(u.session.pct)}<span>${u.session.pct}%</span><span>WK</span>${meter(u.week.pct)}<span>${u.week.pct}%</span></div>` : ''}
@@ -408,6 +429,7 @@ export class Terminal {
       vault: String(s.projects.filter((p) => p.status === 'archived').length), usage: s.usage ? `${s.usage.week.pct}%` : '—',
     };
     this.$('.tm-tabs')!.innerHTML = VIEWS.map((x) => `<button role="tab" aria-selected="${x.id === this.view}" class="tm-tab ${x.id === this.view ? 'on' : ''}" data-view="${x.id}" title="${x.label} (${x.key})">${x.label}<i>${counts[x.id]}</i></button>`).join('');
+    this.root.querySelectorAll<HTMLElement>('.tm-railbtn[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === this.view));
     this.renderToolbar();
     this.renderContent();
   }
@@ -578,7 +600,9 @@ export class Terminal {
       const head = label !== last ? `<div class="tm-day">${label}</div>` : '';
       last = label;
       const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
-      return `${head}<div class="tm-ev"><span>${time}</span><span>${esc(e.title)}${e.location ? `<em>${esc(e.location)}</em>` : ''}</span></div>`;
+      const t = `${e.title} ${e.location ?? ''}`.toLowerCase();
+      const ic: IconName = /coffee|brunch|lunch|dinner|drink|café|cafe/.test(t) ? 'cup' : /boulder|climb|hike|run|gym|walk/.test(t) ? 'mountain' : /stream|live|broadcast|radio/.test(t) ? 'broadcast' : 'computer';
+      return `${head}<div class="tm-ev"><span>${time}</span><span class="tm-evic">${icon(ic, 18)}</span><span>${esc(e.title)}${e.location ? `<em>${esc(e.location)}</em>` : ''}</span></div>`;
     }).join('');
     set('ledger', `${events || '<p class="dim">no entries.</p>'}${sch ? `<p class="dim tm-src">${sch.source === 'sample' ? 'sample entries · filled by the Claude schedule' : `synced ${esc(agoTime(sch.capturedAt))}`}</p>` : ''}`);
     const feed = [...this.state.projects].filter((p) => p.updatedAt).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 5);
