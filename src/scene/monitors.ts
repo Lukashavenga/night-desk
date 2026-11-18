@@ -4,7 +4,8 @@ import { createCrtMaterial } from '../screens/crtMaterial';
 import type { ScreenSource } from '../screens/screens';
 import { InfoScreen, type DeskInfo } from '../screens/infoScreens';
 import { VibeScreen } from '../screens/screens';
-import { BoxGeometry, Mesh as ThreeMesh, MeshPhysicalMaterial as WoodMat } from 'three';
+import { Mesh as ThreeMesh } from 'three';
+import { oiledWood, woodBoard } from '../render/woodTex';
 import { buildCrt, type CrtBuild } from './crt';
 import { PLANK, heroSlot, type Slot } from './layout';
 
@@ -64,12 +65,20 @@ export class Monitors {
 
   constructor(private readonly opts: { screenRes: number }) {
     this.group.name = 'monitors';
-    // The worn wooden plank that carries the top row.
-    const plank = new ThreeMesh(new BoxGeometry(PLANK.width, PLANK.thickness, PLANK.depth), new WoodMat({ color: '#5a3622', roughness: 0.62, clearcoat: 0.2 }));
-    plank.position.set(0, PLANK.y + PLANK.thickness / 2, PLANK.z);
-    plank.castShadow = true;
-    plank.receiveShadow = true;
+    // The worn walnut plank that carries the top row: matte oil, eased and rubbed edges, end grain at the cut ends.
+    const board = woodBoard(PLANK.width, PLANK.thickness, PLANK.depth, { grain: 'x', tint: '#fff4ea', seed: 3 });
+    const plank = new Group();
     plank.name = 'crt_plank';
+    plank.position.set(0, PLANK.y + PLANK.thickness / 2, PLANK.z);
+    for (const [geo, mat] of [
+      [board.sides, oiledWood({ color: '#fff0e6', roughness: 1.0, bevel: 0.004, wear: 0.008, specularIntensity: 0.5 })],
+      [board.ends, oiledWood({ endGrain: true, roughness: 1.05, bevel: 0.0025, wear: 0.002, specularIntensity: 0.35 })],
+    ] as const) {
+      const m = new ThreeMesh(geo, mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      plank.add(m);
+    }
     this.group.add(plank);
   }
 

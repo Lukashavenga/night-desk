@@ -5,14 +5,12 @@ import {
   Shape, SphereGeometry, TextureLoader, TorusGeometry, TubeGeometry, Vector3, type Material,
 } from 'three';
 import clothUrl from '../../assets/textures/cloth.jpg';
-import knitUrl from '../../assets/textures/knit.jpg';
 import { crtDims, type Slot } from '../scene/layout';
 import { ROOM } from '../scene/room';
 import type { CrtBuild } from '../scene/crt';
 import type { FloatText } from './floatText';
 import { realIvy } from './plants';
 import { BURNED_CD, GAMES, JEWEL_CASE, jewelCase, keepCase } from './gameBoxes';
-import { tuftedLeatherBack } from './companions';
 import { framedArt, leaningFrame, tapedPoster } from './wallArt';
 import oniUrl from '../../assets/art/oni.jpg';
 import vampiresUrl from '../../assets/channels/vampires.jpg';
@@ -115,67 +113,7 @@ export function ivy(curves: Vector3[][], leavesPerMeter = 70): Group {
 // ---------------------------------------------------------------------------
 // Foreground chair with a knitted blanket
 
-export function chairWithBlanket(): Group {
-  const g = new Group();
-  const w = 0.6;
-  const h = 0.66;
-  const d = 0.12;
-  const back = tuftedLeatherBack(w, h, d);
-  g.add(back.group);
-  // Rolled arm sweeping forward on the near side.
-  const arm = new Mesh(new CapsuleGeometry(0.05, 0.36, 8, 20).rotateX(Math.PI / 2), back.leather);
-  arm.position.set(-w / 2 - 0.01, h * 0.5, -0.16);
-  arm.castShadow = true;
-  g.add(arm);
-  const armFace = new Mesh(new CylinderGeometry(0.052, 0.052, 0.012, 24).rotateX(Math.PI / 2), new MeshPhysicalMaterial({ color: '#2a160e', roughness: 0.5, clearcoat: 0.6 }));
-  armFace.position.set(-w / 2 - 0.01, h * 0.5, 0.04);
-  g.add(armFace);
-
-  // Blanket draped over the top: a strip following the chair's profile, with ripples.
-  const knit = tex(knitUrl, 1);
-  const bw = 0.4;
-  const frontDrop = 0.24;
-  const backDrop = 0.3;
-  const R = d / 2 + 0.016;
-  const arc = Math.PI * R;
-  const L = frontDrop + arc + backDrop;
-  const nx = 24;
-  const ns = 40;
-  const geo = new PlaneGeometry(bw, L, nx, ns);
-  const p = geo.attributes.position;
-  const r = rng(5);
-  const phases = Array.from({ length: 4 }, () => r() * 6);
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    const s = L / 2 - p.getY(i); // 0 at the front bottom edge → L at the back bottom edge
-    let y: number;
-    let z: number;
-    if (s < frontDrop) {
-      y = h - frontDrop + s;
-      z = R;
-    } else if (s < frontDrop + arc) {
-      const a = ((s - frontDrop) / arc) * Math.PI;
-      y = h + Math.sin(a) * R * 0.9;
-      z = Math.cos(a) * R;
-    } else {
-      y = h - (s - frontDrop - arc);
-      z = -R;
-    }
-    const hang = Math.max(0, h - y) / 0.3; // more ripple further from the top
-    const ripple = Math.sin(x * 38 + phases[0]) * 0.008 + Math.sin(x * 17 + s * 9 + phases[1]) * 0.006;
-    z += Math.sign(z || 1) * ripple * hang;
-    const flare = 1 + hang * 0.12;
-    const zCurve = -((x / (w / 2)) ** 2) * 0.06;
-    p.setXYZ(i, x * flare, y, z + zCurve);
-  }
-  geo.computeVertexNormals();
-  const blanketMat = new MeshStandardMaterial({ map: knit, roughness: 0.95, side: DoubleSide });
-  const blanket = mesh(geo, blanketMat, 0.08, 0, 0.02);
-  blanket.rotation.y = 0.05;
-  g.add(blanket);
-  g.name = 'chair';
-  return g;
-}
+import { chairWithBlanket } from './chair'; export { chairWithBlanket };
 
 // ---------------------------------------------------------------------------
 // Shelf souvenirs
