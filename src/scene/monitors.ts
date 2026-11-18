@@ -5,7 +5,7 @@ import type { ScreenSource } from '../screens/screens';
 import { InfoScreen, type DeskInfo } from '../screens/infoScreens';
 import { VibeScreen } from '../screens/screens';
 import { BoxGeometry, Mesh as ThreeMesh, MeshPhysicalMaterial as WoodMat } from 'three';
-import { buildCrt, plateTexture, type CrtBuild } from './crt';
+import { buildCrt, type CrtBuild } from './crt';
 import { PLANK, heroSlot, type Slot } from './layout';
 
 interface Monitor {
@@ -126,9 +126,9 @@ export class Monitors {
       u.uScanStrength.value = pic.scan;
       trackScreenPx(build.screen, u);
       build.screen.material = material;
-      build.sticky.visible = !!ch.sticky;
-      build.plate.material.map = plateTexture(ch.name);
-      build.plate.material.needsUpdate = true;
+      // Notes are user-editable now (src/ui/stickies.ts); chin name plates are gone.
+      build.sticky.visible = false;
+      build.plate.visible = false;
       build.powerLed.material.color.set('#40ff70').multiplyScalar(2.2);
       build.group.position.set(slot.x, slot.y, slot.z);
       build.group.rotation.y = slot.rotY;

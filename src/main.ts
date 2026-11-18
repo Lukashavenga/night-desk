@@ -24,6 +24,7 @@ import { buildDecor } from './props/decor';
 import { FloatText } from './props/floatText';
 import { LedClock } from './props/ledClock';
 import { Viking } from './props/viking';
+import { Stickies } from './ui/stickies';
 import { WeatherCube } from './props/weatherCube';
 import { buildSetDressing } from './props/souvenirs';
 import { Terminal } from './ui/terminal/terminal';
@@ -122,6 +123,14 @@ async function main(): Promise<void> {
   pointer.add({ objects: [viking.group], onClick: (hit) => viking.click(elapsed, viking.group.worldToLocal(hit.point.clone())) });
   pointer.add({ objects: [room.lampGroup], onClick: () => { room.toggleLamp(); diceTick(0.7); } });
   pointer.add({ objects: [decor.neon], onClick: () => decor.buzzNeon(elapsed) });
+
+  // Sticky notes: click one to edit or peel it off, click the pad on the desk for a new one.
+  const stickies = new Stickies({ getScreen: (id) => monitors.getScreen(id), ids: () => CHANNELS.map((c) => c.id) });
+  stickies.pad.position.set(0.33, ROOM.deskTop, 0.48);
+  stickies.pad.rotation.y = 0.25;
+  scene.add(stickies.pad);
+  stickies.mount();
+  pointer.add({ objects: stickies.objects, onClick: (hit) => stickies.click(hit.object) });
 
   // Click a vibe channel: tween in until it fills the view. Esc / click outside returns.
   let focused: string | undefined;

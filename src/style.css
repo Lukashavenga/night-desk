@@ -166,3 +166,30 @@ body {
     display: none;
   }
 }
+
+/* Sticky-note editor: a paper note held up to the camera. */
+.sticky-editor {
+  position: fixed; inset: 0; z-index: 40; display: grid; place-items: center;
+  background: rgba(10, 6, 4, 0.35); backdrop-filter: blur(2px);
+  animation: sticky-fade 160ms ease-out;
+}
+.sticky-card {
+  width: min(300px, 82vw); aspect-ratio: 1; padding: 22px 18px 14px; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 10px; transform: rotate(-2deg);
+  box-shadow: 0 18px 40px rgba(0,0,0,0.45), inset 0 26px 0 rgba(0,0,0,0.05);
+  animation: sticky-pop 220ms cubic-bezier(.2,1.4,.4,1);
+}
+.sticky-card textarea {
+  flex: 1; resize: none; border: 0; outline: 0; background: transparent; color: #23205a;
+  font: 700 28px/1.15 "Segoe Print", "Comic Sans MS", "Marker Felt", cursive; text-align: center;
+}
+.sticky-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.sticky-colors { display: flex; gap: 6px; }
+.sticky-colors .sw { width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(0,0,0,0.25); cursor: pointer; padding: 0; }
+.sticky-where, .sticky-row > button {
+  font: 600 13px/1 system-ui, sans-serif; color: #23205a; background: rgba(255,255,255,0.45);
+  border: 1px solid rgba(0,0,0,0.2); border-radius: 6px; padding: 7px 10px; cursor: pointer;
+}
+.sticky-row > button.done { background: #23205a; color: #fff6c8; border-color: #23205a; }
+@keyframes sticky-fade { from { opacity: 0; } }
+@keyframes sticky-pop { from { transform: rotate(-8deg) scale(0.7); opacity: 0; } }

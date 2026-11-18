@@ -486,12 +486,14 @@ function hangingStrand(start: Vector3, len: number, lean: number, r: Rng, zMin: 
   const pts = [start.clone()];
   const n = Math.max(3, Math.round(len / 0.06));
   const step = len / n;
-  const dir = new Vector3(lean + (r() - 0.5) * 0.5, 0.15 - r() * 0.4, 0.3 + r() * 0.4).normalize();
+  // Off the support a little, then plumb: gravity wins within a step or two, with only a
+  // gentle sideways wander (real hanging ivy falls straight).
+  const dir = new Vector3(lean * 0.3 + (r() - 0.5) * 0.2, -0.2 - r() * 0.3, 0.25 + r() * 0.25).normalize();
   const p = start.clone();
   for (let i = 0; i < n; i++) {
-    dir.y -= 0.5;
-    dir.x += (r() - 0.5) * 0.4 + lean * 0.05;
-    dir.z += (r() - 0.5) * 0.25 - (p.z - start.z > 0.1 ? 0.12 : 0);
+    dir.y -= 0.9;
+    dir.x += (r() - 0.5) * 0.1 + lean * 0.015;
+    dir.z += (r() - 0.5) * 0.06 - (p.z - start.z > 0.06 ? 0.15 : 0);
     dir.normalize();
     p.addScaledVector(dir, step);
     p.z = Math.max(p.z, zMin);

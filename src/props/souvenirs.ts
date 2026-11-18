@@ -13,8 +13,9 @@ import { ROOM } from '../scene/room';
 import type { CrtBuild } from '../scene/crt';
 import type { FloatText } from './floatText';
 import { realIvy } from './plants';
-import { sleepingCat, tuftedLeatherBack } from './companions';
-import { framedPrint, leaningFrame, tapedPoster } from './wallArt';
+import { GAMES, GAME_BOX, gameBox } from './gameBoxes';
+import { tuftedLeatherBack } from './companions';
+import { framedArt, leaningFrame, tapedPoster } from './wallArt';
 import oniUrl from '../../assets/art/oni.jpg';
 import vampiresUrl from '../../assets/channels/vampires.jpg';
 import redEyeUrl from '../../assets/channels/red-eye.jpg';
@@ -611,36 +612,40 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   const group = new Group();
   group.name = 'set_dressing';
   const deskY = ROOM.deskTop;
-  const wz = ROOM.wallZ + 0.1;
   const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 
-  // Ivy garland across the top-left of the frame with strands hanging down past the window.
+  // Ivy draped over the brass curtain rod (it rests on the rod; strands fall in front of the drapes).
+  const win = ROOM.window;
+  const rodY = win.y1 + 0.15 + 0.016;
+  const zr = ROOM.wallZ + 0.12;
   group.add(realIvy([
-    [v(-1.75, 2.12, wz + 0.12), v(-1.4, 2.0, wz + 0.1), v(-1.05, 2.06, wz + 0.08), v(-0.7, 1.95, wz + 0.06), v(-0.35, 2.03, wz + 0.04), v(-0.05, 1.98, wz)],
-    [v(-1.42, 2.01, wz + 0.1), v(-1.47, 1.82, wz + 0.13), v(-1.4, 1.62, wz + 0.15), v(-1.46, 1.42, wz + 0.14)],
-    [v(-1.0, 2.05, wz + 0.08), v(-0.96, 1.86, wz + 0.1), v(-1.02, 1.7, wz + 0.11)],
-    [v(-0.62, 1.96, wz + 0.06), v(-0.58, 1.8, wz + 0.08)],
-    [v(-1.7, 2.1, wz + 0.25), v(-1.62, 1.8, wz + 0.32), v(-1.66, 1.45, wz + 0.36), v(-1.6, 1.2, wz + 0.38)],
-  ], 60));
+    [v(-1.9, rodY, zr), v(-1.6, rodY + 0.004, zr + 0.01), v(-1.3, rodY - 0.002, zr), v(-1.0, rodY + 0.003, zr + 0.01), v(-0.7, rodY, zr), v(-0.42, rodY + 0.002, zr + 0.01), v(-0.18, rodY, zr)],
+  ], 46));
 
-  // A second garland along the picture rail, trailing down between the frames (as in the reference).
-  const pr = ROOM.wallZ + 0.05;
-  group.add(realIvy([
-    [v(-0.36, 2.74, pr), v(-0.05, 2.71, pr + 0.02), v(0.3, 2.75, pr + 0.01), v(0.62, 2.72, pr + 0.02), v(1.0, 2.76, pr)],
-    [v(-0.3, 2.72, pr + 0.02), v(-0.28, 2.5, pr + 0.04), v(-0.31, 2.28, pr + 0.05), v(-0.27, 2.08, pr + 0.05)],
-    [v(0.97, 2.74, pr + 0.02), v(0.95, 2.55, pr + 0.06), v(0.98, 2.38, pr + 0.07)],
-  ], 26));
+  // A garland strung between the cup hooks under the crown, sagging like the string lights.
+  const hookY = ROOM.height - 0.215;
+  const hz = ROOM.wallZ + 0.04;
+  const swag = (x0: number, x1: number, sag: number) => {
+    const pts: Vector3[] = [];
+    for (let i = 0; i <= 6; i++) {
+      const k = i / 6;
+      pts.push(v(x0 + (x1 - x0) * k, hookY - sag * 4 * k * (1 - k), hz + 0.03 * 4 * k * (1 - k)));
+    }
+    return pts;
+  };
+  group.add(realIvy([swag(win.x1 + 0.38, 0.62, 0.09), swag(0.62, 1.32, 0.09)], 30));
 
   // Wall art: the oni poster taped beside the painting, two prints leaning on the low shelf.
   const oni = tapedPoster(oniUrl, 0.2, 0.267);
   oni.position.set(0.94, 1.98, ROOM.wallZ + 0.012);
   oni.scale.setScalar(0.85);
   // The big poster under the pink neon tube, and more taped up around it.
-  const big = framedPrint(vampiresUrl, 0.5, 0.375);
+  // Hung from the walnut picture rail (2.56 m) on brass hooks and cords.
+  const big = framedArt(vampiresUrl, 0.42, 0.315, { style: 'walnut', mat: 0.035, moulding: 0.048, hangFrom: 2.56 - 2.02 });
   big.position.set(0.2, 2.02, ROOM.wallZ + 0.03);
   big.rotation.z = 0;
   group.add(big);
-  const lich = framedPrint(lichUrl, 0.26, 0.34, true);
+  const lich = framedArt(lichUrl, 0.19, 0.27, { style: 'black', mat: 0.028, moulding: 0.022, crop: [0.53, 1, 0.235, 0] });
   lich.position.set(0.66, 2.44, ROOM.wallZ + 0.03);
   lich.rotation.z = 0.0;
   group.add(lich);
@@ -692,11 +697,6 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   cat.group.rotation.y = 0.45;
   group.add(cat.group);
 
-  const kitty = sleepingCat();
-  kitty.group.position.set(-0.3, deskY, 0.41);
-  kitty.group.scale.setScalar(1.25);
-  kitty.group.rotation.y = 0.35;
-  group.add(kitty.group);
 
   const gob = goblin();
   gob.position.set(0.17, deskY + 0.02, 0.46);
@@ -730,7 +730,6 @@ export function buildSetDressing(fx: FloatText): SetDressing {
       lamp.update(t);
       globe.update(t);
       cat.update(t);
-      kitty.update(t);
     },
     clickables: [{ objects: [cat.group], onClick: (now) => cat.click(now) }],
     dressCrt(build, _slot, index) {
@@ -873,9 +872,25 @@ export function placeCrtTopProps(group: Group): void {
   knight.rotation.y = -0.5;
   knight.scale.setScalar(1.3);
   group.add(knight);
+  // Old-school PC big boxes instead of the VHS tapes: a stack lying flat (spines out) on the
+  // left CRT, and one standing face-out against the wall on the right one.
   const l = topOf(1);
-  const vhs = vhsStack();
-  vhs.position.set(l.x - 0.01, l.y, l.z + 0.02);
-  vhs.rotation.y = 0.15;
-  group.add(vhs);
+  const stack = new Group();
+  const specs = [GAMES.crowns, GAMES.marigold, GAMES.impLord];
+  specs.forEach((spec, i) => {
+    const b = gameBox(spec);
+    const inner = b.children[0];
+    inner.rotation.x = -Math.PI / 2;
+    inner.position.set(0, GAME_BOX.d / 2, 0);
+    b.position.set((i % 2 ? 0.008 : -0.006), i * GAME_BOX.d, 0);
+    b.rotation.y = -Math.PI / 2 + (i - 1) * 0.06;
+    stack.add(b);
+  });
+  stack.position.set(l.x - 0.01, l.y, l.z + 0.01);
+  stack.rotation.y = 0.12;
+  group.add(stack);
+  const face = gameBox(GAMES.neonVice);
+  face.position.set(r.x - 0.07, r.y, r.z - 0.05);
+  face.rotation.set(-0.16, -0.12, 0);
+  group.add(face);
 }

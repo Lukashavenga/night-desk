@@ -1,9 +1,10 @@
 import {
-  AdditiveBlending, BackSide, BoxGeometry, Color, LatheGeometry, Vector2, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
+  CatmullRomCurve3,  TubeGeometry,  TorusGeometry,  DoubleSide,  AdditiveBlending, BoxGeometry, Color, LatheGeometry, Vector2, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
   MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, PointLight,
   SphereGeometry, SpotLight, Vector3,
 } from 'three';
 import deskmatUrl from '../../assets/textures/deskmat.jpg';
+import desktopUrl from '../../assets/textures/desktop.jpg';
 import wallUrl from '../../assets/textures/wall.jpg';
 import woodUrl from '../../assets/textures/wood.jpg';
 import mossUrl from '../../assets/textures/moss.jpg';
@@ -11,6 +12,7 @@ import wainscotUrl from '../../assets/textures/wainscot.jpg';
 import paintingUrl from '../../assets/art/dark-knight.jpg';
 import type { SkyState } from '../time/skyState';
 import { palette } from './palette';
+import { framedArt } from '../props/frames';
 import { buildCurtains } from '../props/curtains';
 import { applyPbr, gradientTexture } from '../render/texTools';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -87,6 +89,9 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   // Varnished wood: grain in the base layer, a glossy clearcoat on top.
   const deskMat = new MeshPhysicalMaterial({ color: '#ffffff', clearcoat: 0.45, clearcoatRoughness: 0.22, envMapIntensity: 1.0 });
   applyPbr(deskMat, woodUrl, { normalStrength: 3, roughness: [0.35, 0.72], anisotropy: an });
+  // The desktop itself: old walnut planks with ring stains, scratches and worn varnish.
+  const deskTopMat = new MeshPhysicalMaterial({ color: '#f4e6dc', clearcoat: 0.4, clearcoatRoughness: 0.28, envMapIntensity: 1.0 });
+  applyPbr(deskTopMat, desktopUrl, { normalStrength: 4, roughness: [0.3, 0.75], anisotropy: an, repeat: [0.62, 1.24] });
   const shelfMat = new MeshPhysicalMaterial({ color: '#d8c0a8', clearcoat: 0.3, clearcoatRoughness: 0.3 });
   applyPbr(shelfMat, woodUrl, { normalStrength: 3, roughness: [0.4, 0.75], anisotropy: an });
   const frameMat = new MeshPhysicalMaterial({ color: palette.windowFrame, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.35 });
@@ -228,7 +233,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const dz = (ROOM.deskFront + wallZ) / 2;
   const desk = new Group();
   desk.name = 'desk';
-  desk.add(box(dx1 - dx0, 0.05, dDepth - 0.025, deskMat, (dx0 + dx1) / 2, ROOM.deskTop - 0.025, dz - 0.0125, 1.1, 'desk_top'));
+  desk.add(box(dx1 - dx0, 0.05, dDepth - 0.025, deskTopMat, (dx0 + dx1) / 2, ROOM.deskTop - 0.025, dz - 0.0125, 1, 'desk_top'));
   const nose = new Mesh(new CylinderGeometry(0.025, 0.025, dx1 - dx0, 32), deskMat);
   nose.rotation.z = Math.PI / 2;
   nose.position.set((dx0 + dx1) / 2, ROOM.deskTop - 0.025, ROOM.deskFront - 0.025);
@@ -307,46 +312,61 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   };
   const shadeDir = new Vector3(-0.35, -1, 0.3).normalize();
   const shadeProfile = [[0.014, 0.0], [0.03, -0.018], [0.06, -0.07], [0.082, -0.1], [0.086, -0.108]].map(([x, y]) => new Vector2(x, y));
-  const enamel = new MeshPhysicalMaterial({ color: '#1d2a22', roughness: 0.5, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.15, envMapIntensity: 0.5 });
+  const enamel = new MeshPhysicalMaterial({ color: '#1d2a22', roughness: 0.5, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.15, envMapIntensity: 0.5, side: DoubleSide });
   const shadeOut = new Mesh(new LatheGeometry(shadeProfile, 48), enamel);
   const shadeIn = new Mesh(
     new LatheGeometry(shadeProfile.map((v) => new Vector2(v.x - 0.002, v.y)), 48),
-    new MeshStandardMaterial({ color: '#b8a8c8', emissive: '#ff8a30', emissiveIntensity: 0.5, roughness: 0.6, side: BackSide }),
+    new MeshStandardMaterial({ color: '#efe6d4', emissive: '#ff9a40', emissiveIntensity: 0.45, roughness: 0.6, side: DoubleSide }),
   );
   const shade = new Group();
   shade.add(shadeOut, shadeIn);
   shade.position.copy(p2);
   shade.quaternion.setFromUnitVectors(new Vector3(0, -1, 0), shadeDir);
   shadeOut.castShadow = true;
-  const bulb = new Mesh(new SphereGeometry(0.022, 20, 14), new MeshBasicMaterial({ color: new Color('#ffc070').multiplyScalar(7), toneMapped: false }));
+  // Rolled brass rim on the shade and a socket collar.
+  const rim = new Mesh(new TorusGeometry(0.086, 0.0032, 10, 64).rotateX(Math.PI / 2), brassLamp);
+  rim.position.y = -0.108;
+  const collar = new Mesh(new CylinderGeometry(0.017, 0.017, 0.03, 24), brassLamp);
+  collar.position.y = -0.012;
+  shade.add(rim, collar);
+  // Filament bulb: warm glass globe with a brighter core.
+  const bulb = new Mesh(new SphereGeometry(0.022, 20, 14), new MeshBasicMaterial({ color: new Color('#ffb860').multiplyScalar(3.5), toneMapped: false }));
   bulb.position.copy(p2).addScaledVector(shadeDir, 0.06);
+  const core = new Mesh(new SphereGeometry(0.008, 12, 8), new MeshBasicMaterial({ color: new Color('#fff0c8').multiplyScalar(9), toneMapped: false }));
+  core.position.copy(bulb.position);
   base.castShadow = true;
-  lamp.add(base, rod(p0, p1, 0.0065), rod(p1, p2, 0.0055), knuckle(p0), knuckle(p1), knuckle(p2), shade, bulb);
+  // Balance springs beside the lower arm, a rocker switch on the base and a cloth flex.
+  const springMat = new MeshStandardMaterial({ color: '#8a8478', metalness: 0.9, roughness: 0.35 });
+  const spring = (a: Vector3, b: Vector3) => {
+    const pts: Vector3[] = [];
+    const turns = 26;
+    const ax = b.clone().sub(a);
+    const side = new Vector3(0, 0, 1).cross(ax).normalize();
+    const up2 = ax.clone().cross(side).normalize();
+    for (let i = 0; i <= turns * 8; i++) {
+      const k = i / (turns * 8);
+      const an = k * turns * Math.PI * 2;
+      pts.push(a.clone().addScaledVector(ax, k).addScaledVector(side, Math.cos(an) * 0.0045).addScaledVector(up2, Math.sin(an) * 0.0045));
+    }
+    return new Mesh(new TubeGeometry(new CatmullRomCurve3(pts), turns * 8, 0.0008, 4, false), springMat);
+  };
+  const off = new Vector3(0.012, 0, 0.012);
+  const sp = spring(p0.clone().add(off).add(new Vector3(0, 0.04, 0)), p0.clone().lerp(p1, 0.7).add(off));
+  const sw = new Mesh(new BoxGeometry(0.018, 0.008, 0.012), new MeshStandardMaterial({ color: '#111', roughness: 0.4 }));
+  sw.position.set(lx + 0.045, dy + 0.017, lz + 0.03);
+  sw.rotation.set(0.2, 0.6, -0.4);
+  const flexPts = [new Vector3(lx - 0.05, dy + 0.012, lz - 0.05), new Vector3(lx - 0.1, dy + 0.004, lz - 0.12), new Vector3(lx - 0.06, dy + 0.004, ROOM.wallZ + 0.06), new Vector3(lx + 0.05, dy - 0.03, ROOM.wallZ + 0.03)];
+  const flex = new Mesh(new TubeGeometry(new CatmullRomCurve3(flexPts), 40, 0.0028, 6, false), new MeshStandardMaterial({ color: '#5a3a22', roughness: 0.85 }));
+  lamp.add(base, rod(p0, p1, 0.0065), rod(p1, p2, 0.0055), knuckle(p0), knuckle(p1), knuckle(p2), shade, bulb, core, sp, sw, flex);
   g.add(lamp);
 
   // Framed Lofoten print above the CRT wall, lit by a brass picture light.
   // Gilded oil painting (portrait) above the CRT wall.
   const printW = 0.2;
   const printH = 0.3;
-  const print = new Group();
+  const fb = 0.05;
+  const print = framedArt(paintingUrl, printW, printH, { style: 'gilt', moulding: fb, hangFrom: 2.56 - 1.9, relief: 2.2 });
   print.name = 'painting_knight';
-  const frameWood = new MeshPhysicalMaterial({ color: '#b98a3e', metalness: 0.85, roughness: 0.34, clearcoat: 0.4, clearcoatRoughness: 0.3 });
-  const fb = 0.032;
-  for (const [w, h, x, y] of [[printW + fb * 2, fb, 0, printH / 2 + fb / 2], [printW + fb * 2, fb, 0, -printH / 2 - fb / 2], [fb, printH, -printW / 2 - fb / 2, 0], [fb, printH, printW / 2 + fb / 2, 0]]) {
-    const m = new Mesh(new RoundedBoxGeometry(w, h, 0.034, 3, 0.008), frameWood);
-    m.position.set(x, y, 0);
-    m.castShadow = true;
-    print.add(m);
-  }
-  const printMat = new MeshStandardMaterial({ roughness: 0.8 });
-  applyPbr(printMat, paintingUrl, { normalStrength: 1.6, roughness: [0.45, 0.75], anisotropy: an });
-  const mount = new Mesh(new PlaneGeometry(printW, printH), new MeshStandardMaterial({ color: '#1a120c', roughness: 0.9 }));
-  mount.position.z = 0.002;
-  const art = new Mesh(new PlaneGeometry(printW - 0.01, printH - 0.01), printMat);
-  art.position.z = 0.003;
-  const glassP = new Mesh(new PlaneGeometry(printW, printH), new MeshPhysicalMaterial({ color: '#000', roughness: 0.05, transparent: true, opacity: 0.1, depthWrite: false }));
-  glassP.position.z = 0.006;
-  print.add(mount, art, glassP);
   print.position.set(0.66, 1.9, wallZ + 0.02);
   g.add(print);
   const brassP = new MeshPhysicalMaterial({ color: '#c8964a', roughness: 0.25, metalness: 1 });
