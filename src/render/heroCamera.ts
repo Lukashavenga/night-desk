@@ -48,8 +48,8 @@ export class HeroCamera {
     if (portrait !== this.portrait) {
       this.portrait = portrait;
       if (portrait) {
-        this.home.pos.set(0.08, 1.56, 2.2);
-        this.home.target.set(0.04, 1.5, -0.3);
+        this.home.pos.set(0.06, 1.56, 2.28);
+        this.home.target.set(0.03, 1.47, -0.3);
       } else {
         this.home.pos.set(0.02, 1.44, 2.42);
         this.home.target.set(-0.03, 1.31, -0.2);

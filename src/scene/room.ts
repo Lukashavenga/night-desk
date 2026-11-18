@@ -79,6 +79,9 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   applyPbr(wainMat, wainscotUrl, { normalStrength: 6, roughness: [0.38, 0.72], anisotropy: an });
   const walnutMat = new MeshPhysicalMaterial({ color: '#6a3c20', clearcoat: 0.5, clearcoatRoughness: 0.28 });
   applyPbr(walnutMat, woodUrl, { normalStrength: 3, roughness: [0.4, 0.7], anisotropy: an });
+  const mouldMat = new MeshPhysicalMaterial({ color: '#a8643a', clearcoat: 0.6, clearcoatRoughness: 0.22 });
+  applyPbr(mouldMat, woodUrl, { normalStrength: 2, roughness: [0.35, 0.6], anisotropy: an });
+  const darkWalnut = new MeshPhysicalMaterial({ color: '#2a160c', roughness: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.3 });
   const floorMat = new MeshStandardMaterial({ color: '#8a7a74' });
   applyPbr(floorMat, woodUrl, { normalStrength: 2.5, roughness: [0.4, 0.8], anisotropy: an });
   // Varnished wood: grain in the base layer, a glossy clearcoat on top.
@@ -143,7 +146,44 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   g.add(box(rightX - leftX, 0.1, 0.03, walnutMat, (leftX + rightX) / 2, 0.05, wallZ + 0.02, 0.8)); // skirting
   for (const x of [win.x1 + 0.05, 1.02, rightX - 0.05]) {
     g.add(box(0.07, height - WAIN - 0.2, 0.026, walnutMat, x, (WAIN + height - 0.14) / 2, wallZ + 0.013, 0.8));
+    // Fluted face + capital and base blocks on each pilaster.
+    for (const dx of [-0.018, 0, 0.018]) g.add(box(0.006, height - WAIN - 0.36, 0.004, darkWalnut, x + dx, (WAIN + height - 0.14) / 2, wallZ + 0.028, 0.8));
+    g.add(box(0.1, 0.06, 0.04, walnutMat, x, 2.5, wallZ + 0.02, 0.8));
+    g.add(box(0.1, 0.07, 0.04, walnutMat, x, WAIN + 0.08, wallZ + 0.02, 0.8));
   }
+  // Raised picture-frame mouldings box the green into panels, like old library joinery.
+  const moulding = (x0: number, x1: number, y0: number, y1: number) => {
+    const s = 0.028;
+    const z = wallZ + 0.012;
+    g.add(box(x1 - x0, s, 0.024, mouldMat, (x0 + x1) / 2, y1 - s / 2, z, 0.6));
+    g.add(box(x1 - x0, s, 0.024, mouldMat, (x0 + x1) / 2, y0 + s / 2, z, 0.6));
+    g.add(box(s, y1 - y0 - 2 * s, 0.024, mouldMat, x0 + s / 2, (y0 + y1) / 2, z, 0.6));
+    g.add(box(s, y1 - y0 - 2 * s, 0.024, mouldMat, x1 - s / 2, (y0 + y1) / 2, z, 0.6));
+    // Inner bead in a darker stain.
+    const b = 0.008;
+    g.add(box(x1 - x0 - 2 * s, b, 0.008, darkWalnut, (x0 + x1) / 2, y1 - s - b / 2, z + 0.004, 0.6));
+    g.add(box(x1 - x0 - 2 * s, b, 0.008, darkWalnut, (x0 + x1) / 2, y0 + s + b / 2, z + 0.004, 0.6));
+    g.add(box(b, y1 - y0 - 2 * s - 2 * b, 0.008, darkWalnut, x0 + s + b / 2, (y0 + y1) / 2, z + 0.004, 0.6));
+    g.add(box(b, y1 - y0 - 2 * s - 2 * b, 0.008, darkWalnut, x1 - s - b / 2, (y0 + y1) / 2, z + 0.004, 0.6));
+  };
+  moulding(win.x1 + 0.13, 0.94, WAIN + 0.18, 2.46);
+  moulding(1.1, rightX - 0.13, WAIN + 0.18, 2.46);
+  moulding(leftX + 0.08, win.x0 - 0.12, WAIN + 0.18, 2.46);
+  // Dentil row under the crown and a carved corbel over the centre bay.
+  for (let x = leftX + 0.03; x < rightX; x += 0.05) {
+    if (x > win.x0 - 0.05 && x < win.x1 + 0.05) continue;
+    g.add(box(0.026, 0.035, 0.03, walnutMat, x, height - 0.16, wallZ + 0.03, 0.4));
+  }
+  g.add(box(rightX - leftX, 0.025, 0.05, darkWalnut, (leftX + rightX) / 2, height - 0.19, wallZ + 0.025, 0.8));
+  const corbel = new Group();
+  corbel.add(box(0.16, 0.05, 0.08, walnutMat, 0, 0, 0, 0.5));
+  corbel.add(box(0.12, 0.06, 0.07, walnutMat, 0, -0.05, -0.005, 0.5));
+  corbel.add(box(0.07, 0.05, 0.06, walnutMat, 0, -0.1, -0.01, 0.5));
+  const rosette = new Mesh(new SphereGeometry(0.03, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2), walnutMat);
+  rosette.position.set(0, -0.05, 0.03);
+  corbel.add(rosette);
+  corbel.position.set(0.27, height - 0.24, wallZ + 0.04);
+  g.add(corbel);
 
   // Window: frame, mullions, sill and a faintly reflective pane.
   const fw = 0.06;
@@ -209,7 +249,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   g.add(desk);
 
   // Desk mat under the keyboard (ChatGPT-generated texture).
-  const feltMat = new MeshStandardMaterial({ roughness: 0.95 });
+  const feltMat = new MeshStandardMaterial({ roughness: 0.95, color: '#a9c8a8' });
   applyPbr(feltMat, deskmatUrl, { normalStrength: 5, roughness: [0.85, 1], anisotropy: an });
   feltMat.map!.wrapS = feltMat.map!.wrapT = 1001; // ClampToEdge: the mat has a border
   const mat = new Mesh(new PlaneGeometry(0.98, 0.42), feltMat);

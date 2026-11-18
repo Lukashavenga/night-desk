@@ -13,6 +13,7 @@ import { ROOM } from '../scene/room';
 import type { CrtBuild } from '../scene/crt';
 import type { FloatText } from './floatText';
 import { realIvy } from './plants';
+import { sleepingCat, tuftedLeatherBack } from './companions';
 import { framedPrint, leaningFrame, tapedPoster } from './wallArt';
 import oniUrl from '../../assets/art/oni.jpg';
 import vampiresUrl from '../../assets/channels/vampires.jpg';
@@ -116,28 +117,26 @@ export function ivy(curves: Vector3[][], leavesPerMeter = 70): Group {
 
 export function chairWithBlanket(): Group {
   const g = new Group();
-  const leather = new MeshPhysicalMaterial({ color: '#3a2218', roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.35, sheen: 0.4, sheenColor: '#8a5a40' });
-  const w = 0.54;
-  const h = 0.62;
-  const d = 0.1;
-  const back = new RoundedBoxGeometry(w, h, d, 6, 0.045);
-  const pos = back.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i) / (w / 2);
-    pos.setZ(i, pos.getZ(i) - x * x * 0.06); // wraps around the sitter
-  }
-  back.computeVertexNormals();
-  g.add(mesh(back, leather, 0, h / 2, 0));
-  // Tufted seams
-  const seam = new MeshStandardMaterial({ color: '#24140e', roughness: 0.6 });
-  for (const y of [0.18, 0.36]) g.add(mesh(new BoxGeometry(w * 0.86, 0.006, 0.004), seam, 0, y, d / 2 + 0.004, false));
+  const w = 0.6;
+  const h = 0.66;
+  const d = 0.12;
+  const back = tuftedLeatherBack(w, h, d);
+  g.add(back.group);
+  // Rolled arm sweeping forward on the near side.
+  const arm = new Mesh(new CapsuleGeometry(0.05, 0.36, 8, 20).rotateX(Math.PI / 2), back.leather);
+  arm.position.set(-w / 2 - 0.01, h * 0.5, -0.16);
+  arm.castShadow = true;
+  g.add(arm);
+  const armFace = new Mesh(new CylinderGeometry(0.052, 0.052, 0.012, 24).rotateX(Math.PI / 2), new MeshPhysicalMaterial({ color: '#2a160e', roughness: 0.5, clearcoat: 0.6 }));
+  armFace.position.set(-w / 2 - 0.01, h * 0.5, 0.04);
+  g.add(armFace);
 
   // Blanket draped over the top: a strip following the chair's profile, with ripples.
   const knit = tex(knitUrl, 1);
-  const bw = 0.42;
+  const bw = 0.4;
   const frontDrop = 0.24;
   const backDrop = 0.3;
-  const R = d / 2 + 0.012;
+  const R = d / 2 + 0.016;
   const arc = Math.PI * R;
   const L = frontDrop + arc + backDrop;
   const nx = 24;
@@ -171,7 +170,7 @@ export function chairWithBlanket(): Group {
   }
   geo.computeVertexNormals();
   const blanketMat = new MeshStandardMaterial({ map: knit, roughness: 0.95, side: DoubleSide });
-  const blanket = mesh(geo, blanketMat, -0.05, 0, 0);
+  const blanket = mesh(geo, blanketMat, 0.08, 0, 0.02);
   blanket.rotation.y = 0.05;
   g.add(blanket);
   g.name = 'chair';
@@ -624,6 +623,14 @@ export function buildSetDressing(fx: FloatText): SetDressing {
     [v(-1.7, 2.1, wz + 0.25), v(-1.62, 1.8, wz + 0.32), v(-1.66, 1.45, wz + 0.36), v(-1.6, 1.2, wz + 0.38)],
   ], 60));
 
+  // A second garland along the picture rail, trailing down between the frames (as in the reference).
+  const pr = ROOM.wallZ + 0.05;
+  group.add(realIvy([
+    [v(-0.36, 2.74, pr), v(-0.05, 2.71, pr + 0.02), v(0.3, 2.75, pr + 0.01), v(0.62, 2.72, pr + 0.02), v(1.0, 2.76, pr)],
+    [v(-0.3, 2.72, pr + 0.02), v(-0.28, 2.5, pr + 0.04), v(-0.31, 2.28, pr + 0.05), v(-0.27, 2.08, pr + 0.05)],
+    [v(0.97, 2.74, pr + 0.02), v(0.95, 2.55, pr + 0.06), v(0.98, 2.38, pr + 0.07)],
+  ], 26));
+
   // Wall art: the oni poster taped beside the painting, two prints leaning on the low shelf.
   const oni = tapedPoster(oniUrl, 0.2, 0.267);
   oni.position.set(0.94, 1.98, ROOM.wallZ + 0.012);
@@ -657,7 +664,7 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   group.add(books);
 
   const chair = chairWithBlanket();
-  chair.position.set(0.52, 0.4, 1.08);
+  chair.position.set(0.52, 0.44, 1.32);
   chair.rotation.y = -0.42;
   group.add(chair);
 
@@ -676,8 +683,8 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   group.add(lamp.group);
 
   const book = sketchbook();
-  book.position.set(-0.22, deskY, 0.48);
-  book.rotation.y = 0.28;
+  book.position.set(0.1, deskY + 0.003, 0.47);
+  book.rotation.y = 0.18;
   group.add(book);
 
   const cat = luckyCat(fx);
@@ -685,8 +692,14 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   cat.group.rotation.y = 0.45;
   group.add(cat.group);
 
+  const kitty = sleepingCat();
+  kitty.group.position.set(-0.3, deskY, 0.41);
+  kitty.group.scale.setScalar(1.25);
+  kitty.group.rotation.y = 0.35;
+  group.add(kitty.group);
+
   const gob = goblin();
-  gob.position.set(-0.16, deskY, 0.47);
+  gob.position.set(0.17, deskY + 0.02, 0.46);
   gob.scale.setScalar(1.6);
   gob.rotation.y = 0.5;
   group.add(gob);
@@ -717,6 +730,7 @@ export function buildSetDressing(fx: FloatText): SetDressing {
       lamp.update(t);
       globe.update(t);
       cat.update(t);
+      kitty.update(t);
     },
     clickables: [{ objects: [cat.group], onClick: (now) => cat.click(now) }],
     dressCrt(build, _slot, index) {
