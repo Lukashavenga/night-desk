@@ -12,7 +12,7 @@ import { ROOM } from '../scene/room';
 import type { CrtBuild } from '../scene/crt';
 import type { FloatText } from './floatText';
 import { realIvy } from './plants';
-import { GAMES, GAME_BOX, gameBox } from './gameBoxes';
+import { BURNED_CD, GAMES, JEWEL_CASE, jewelCase, keepCase } from './gameBoxes';
 import { tuftedLeatherBack } from './companions';
 import { framedArt, leaningFrame, tapedPoster } from './wallArt';
 import oniUrl from '../../assets/art/oni.jpg';
@@ -898,25 +898,29 @@ export function placeCrtTopProps(group: Group): void {
   knight.rotation.y = -0.5;
   knight.scale.setScalar(1.3);
   group.add(knight);
-  // Old-school PC big boxes instead of the VHS tapes: a stack lying flat (spines out) on the
-  // left CRT, and one standing face-out against the wall on the right one.
+  // CD-era game cases: a little stack of jewel cases lying spines-out on the left CRT, and on the
+  // right one a keep case leaning face-out against the wall with a jewel case propped against it.
   const l = topOf(1);
   const stack = new Group();
-  const specs = [GAMES.crowns, GAMES.marigold, GAMES.impLord];
-  specs.forEach((spec, i) => {
-    const b = gameBox(spec);
-    const inner = b.children[0];
-    inner.rotation.x = -Math.PI / 2;
-    inner.position.set(0, GAME_BOX.d / 2, 0);
-    b.position.set((i % 2 ? 0.008 : -0.006), i * GAME_BOX.d, 0);
-    b.rotation.y = -Math.PI / 2 + (i - 1) * 0.06;
-    stack.add(b);
+  [GAMES.crowns, GAMES.marigold, BURNED_CD].forEach((spec, i) => {
+    const c = jewelCase(spec);
+    c.rotation.x = -Math.PI / 2; // front up, spine on -x
+    c.position.set(0, JEWEL_CASE.d / 2, JEWEL_CASE.h / 2);
+    const slot = new Group();
+    slot.add(c);
+    slot.position.set([-0.004, 0.006, -0.002][i], i * JEWEL_CASE.d, [0, -0.004, 0.003][i]);
+    slot.rotation.y = Math.PI / 2 + [0.03, -0.05, 0.11][i]; // spine towards the room
+    stack.add(slot);
   });
-  stack.position.set(l.x - 0.01, l.y, l.z + 0.01);
-  stack.rotation.y = 0.12;
+  stack.position.set(l.x - 0.02, l.y, l.z + 0.075);
+  stack.rotation.y = 0.1;
   group.add(stack);
-  const face = gameBox(GAMES.neonVice);
-  face.position.set(r.x - 0.07, r.y, r.z - 0.05);
-  face.rotation.set(-0.16, -0.12, 0);
-  group.add(face);
+  const keep = keepCase(GAMES.neonVice);
+  keep.position.set(r.x - 0.075, r.y, r.z - 0.045);
+  keep.rotation.set(-0.2, -0.1, 0);
+  group.add(keep);
+  const jewel = jewelCase(GAMES.impLord);
+  jewel.position.set(r.x - 0.04, r.y, r.z - 0.005);
+  jewel.rotation.set(-0.3, -0.18, 0, 'YXZ');
+  group.add(jewel);
 }
