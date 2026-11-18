@@ -81,25 +81,26 @@ export class HeroCamera {
     const portrait = aspect < 0.8;
     if (portrait !== this.portrait) {
       this.portrait = portrait;
-      // Both framings look a little down over the desk so the props on its right sit above the chair's top roll
-      // in screen space: the chair frames the bottom-right corner without hiding the D20, clock or headphones.
-      // Portrait stands a step to the right and a little lower (seated eye height), so the chair and its throw swing
-      // up into the frame by parallax, over the desk front, like the reference composition.
+      // Both framings sit a little below the top row of screens and look almost level, so the CRT stack towers
+      // (as in the DUSK reference) while the props on the desk's right stay clear of the chair's top roll.
+      // Portrait stands a step to the right and lower (seated eye height), so the chair and its throw swing up
+      // into the bottom-right corner by parallax; its narrower lens (below) makes the CRT wall the central mass.
       if (portrait) {
-        this.home.pos.set(0.3, 1.34, 2.4);
-        this.home.target.set(0.02, 1.21, -0.3);
+        this.home.pos.set(0.3, 1.29, 2.4);
+        this.home.target.set(0.02, 1.22, -0.3);
       } else {
-        this.home.pos.set(0.04, 1.42, 2.72);
-        this.home.target.set(-0.01, 1.24, -0.2);
+        this.home.pos.set(0.04, 1.34, 2.72);
+        this.home.target.set(-0.01, 1.31, -0.2);
       }
       if (!this.focused && !this.tween) {
         this.basePos.copy(this.home.pos);
         this.baseTarget.copy(this.home.target);
       }
     }
-    // Tan of the horizontal half-angle. Tall screens get a little more, so the crown and the chair both fit;
-    // very narrow phones stay tighter so the CRT wall doesn't shrink.
-    const halfWidth = portrait ? (aspect < 0.5 ? 0.32 : 0.35) : aspect < 1 ? 0.42 : 0.58;
+    // Tan of the horizontal half-angle. Tall screens and phones are zoomed in (~15% from the old portrait lens) so
+    // the wall art, the CRT wall and the chair fill the frame instead of the ceiling and the dark floor, while the
+    // outer CRTs still fit across the width.
+    const halfWidth = portrait ? 0.3 : aspect < 1 ? 0.42 : 0.58;
     const vfov = 2 * Math.atan(halfWidth / aspect) * (180 / Math.PI);
     this.camera.fov = Math.max(36, vfov);
     this.camera.updateProjectionMatrix();
