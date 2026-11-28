@@ -2,6 +2,18 @@
 
 A cozy collector's desk at sundown in Three.js: one vintage CRT per project, with live screens driven by project data.
 
+**▶ Live: [lukashavenga.github.io/night-desk](https://lukashavenga.github.io/night-desk/)** — WebGL, best on a desktop GPU. Time of day follows real Amsterdam time; try [`?time=21:30`](https://lukashavenga.github.io/night-desk/?time=21:30) for night or [`?time=16:08&speed=600`](https://lukashavenga.github.io/night-desk/?time=16:08&speed=600) for a sunset time-lapse. Click the NIGHT//DESK monitor to open the terminal.
+
+![Night Desk at sundown](screenshots/hero-sundown.png)
+
+| Night | Blue hour |
+| --- | --- |
+| ![Night](screenshots/hero-night.png) | ![Blue hour](screenshots/hero-bluehour.png) |
+
+| Portrait | Phone |
+| --- | --- |
+| <img src="screenshots/hero-portrait-night.png" width="360" alt="Portrait at night"> | <img src="screenshots/hero-mobile.png" width="220" alt="Phone"> |
+
 ```
 npm install
 npm run dev        # http://localhost:5173
