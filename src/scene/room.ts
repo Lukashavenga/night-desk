@@ -19,6 +19,7 @@ import { damaskWall } from '../render/damaskWall';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildDeskBase } from './deskBase';
+import { lightCone } from '../render/haze';
 
 /** Key heights/positions shared with the layout (metres, y up, window looks down -z = west). */
 export const ROOM = {
@@ -455,6 +456,10 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   const collar = new Mesh(new CylinderGeometry(0.017, 0.017, 0.03, 24), brassLamp);
   collar.position.y = -0.012;
   shade.add(rim, collar);
+  // The beam itself, hanging in the dusty air between the shade and the left CRT.
+  const beam = lightCone(0.8, 0.078, 0.52, '#ffa858', 0.6);
+  beam.mesh.position.y = -0.1;
+  shade.add(beam.mesh);
   // Filament bulb: warm glass globe with a brighter core.
   const bulb = new Mesh(new SphereGeometry(0.022, 20, 14), new MeshBasicMaterial({ color: new Color('#ffb45a').multiplyScalar(1.7), toneMapped: false }));
   bulb.position.copy(p2).addScaledVector(shadeDir, 0.06);
@@ -613,6 +618,18 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   chairRim.name = 'rim_chair';
   g.add(chairRim, chairRim.target);
 
+  // Violet cove light: an LED strip on the chair rail behind the CRT stack grazes up the damask bay,
+  // so the tubes stand in silhouette against a purple glow and the flock pattern catches the light.
+  const COVE_I = 9;
+  const cove = new SpotLight('#8a3cff', COVE_I, 2.0, 1.15, 0.9, 1.5);
+  cove.position.set(0.32, WAIN + 0.07, wallZ + 0.09);
+  cove.target.position.set(0.32, 2.5, wallZ - 0.05);
+  cove.name = 'cove_violet';
+  g.add(cove, cove.target);
+  const coveStrip = new Mesh(new BoxGeometry(1.2, 0.006, 0.01), new MeshBasicMaterial({ color: new Color('#9a5cff').multiplyScalar(2.2), toneMapped: false }));
+  coveStrip.position.set(0.32, WAIN + 0.05, wallZ + 0.035);
+  g.add(coveStrip);
+
   // Soft bounce, no shadows: the lamp, screens and fairy lights spilling back off the floorboards, the desk and
   // the room behind the camera. They hold the walnut desk front, the drawers, the floor, the chair's back and the
   // crown/ceiling up out of black at night, warm and dim, without touching the practicals themselves.
@@ -639,6 +656,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
     toggleLamp() {
       lampOn = !lampOn;
       lampLight.intensity = lampOn ? LAMP_I : 0;
+      beam.mesh.visible = lampOn;
       bulbMat.color.copy(bulbOn).multiplyScalar(lampOn ? 1 : 0.02);
       return lampOn;
     },
@@ -653,6 +671,9 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       hemi.color.copy(s.zenith).lerp(s.horizon, 0.5).lerp(lampC, 0.18).lerp(duskC, 0.4 + 0.2 * s.night);
       hemi.intensity = 0.32 + s.ambient * 0.36;
       skyFill.intensity = 0.15 + 0.25 * s.night;
+      // The cove reads best once the daylight goes; by day it's a faint tint.
+      cove.intensity = COVE_I * (0.35 + 0.65 * Math.max(s.night, 1 - s.sunIntensity / 4));
+      beam.setStrength(0.4 + 0.6 * Math.max(s.night, 1 - s.sunIntensity / 4));
       key.color.copy(tmpC.copy(s.horizon).lerp(lampC, 0.55)).lerp(lampC, s.night);
       key.intensity = (4.2 + 4.5 * (1 - s.night)) * 0.8;
       // Bounce rises as the daylight goes, so the low walnut never sinks to black.

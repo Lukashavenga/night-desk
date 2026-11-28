@@ -1,12 +1,14 @@
 import {
   AdditiveBlending, BoxGeometry, CanvasTexture, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial,
   MeshPhysicalMaterial, MeshStandardMaterial, NoColorSpace, PlaneGeometry, SRGBColorSpace, Shape, TorusGeometry, Vector2,
-  type BufferGeometry,
+  Vector3, type BufferGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { crtDims, type CrtModel, type CrtVariant } from './layout';
 import { palette } from './palette';
 import { crtInternals, grapeCase, translucentCaseMesh } from './crtInternals';
+import { stickerBomb, type FaceRect, type StickerFace } from './crtStickers';
+import { rabbitEars, vuMeter, whipAntenna } from './crtAddons';
 
 const BASE: Record<CrtVariant, { color: string; rough: number; coat: number }> = {
   beige: { color: palette.crtBeige, rough: 0.5, coat: 0.12 },
@@ -1145,6 +1147,8 @@ export interface CrtBuild {
   hddLed: Mesh<BufferGeometry, MeshBasicMaterial>;
   caseHeight: number;
   caseDepth: number;
+  /** Per-frame animation of bolted-on hardware (VU needle), if any. */
+  update?(t: number): void;
 }
 
 function shadowed<T extends Mesh>(m: T): T {
@@ -1158,7 +1162,15 @@ function shadowed<T extends Mesh>(m: T): T {
  * a handle, chunky terminal, slim black set). Origin is the bottom-centre of the front face;
  * +z faces the viewer. The tube face is a separate mesh named screen_<id>.
  */
-export function buildCrt(id: string, screenW: number, variant: CrtVariant, model: CrtModel = 'monitor', stickers: string[] = [], seed = 0): CrtBuild {
+export function buildCrt(
+  id: string, screenW: number, variant: CrtVariant, model: CrtModel = 'monitor', stickers: string[] = [], seed = 0,
+  extra: {
+    /** Which shell side faces the middle of the wall (+1 = the set's right side): it gets most of the stickers. */
+    stickerSide?: 1 | -1;
+    antenna?: 'whip' | 'ears';
+  } = {},
+): CrtBuild {
+  const stickerSide = extra.stickerSide ?? 1;
   const g = new Group();
   g.name = `crt_${id}`;
   const { screenH: sh, top, chin, caseW, caseH, depth, screenX: sx, panelW } = crtDims(screenW, model);
@@ -1237,6 +1249,9 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
     led.add(collar);
   }
   const touches: { x: number; y: number; r: number }[] = [];
+  /** Front details stickers must keep clear of (grilles, slots, trim), in front-face metres. */
+  const frontBlocks: FaceRect[] = [];
+  let animate: ((t: number) => void) | undefined;
   let sideVents: SideInfo['sideVents'];
   const knob = (x: number, y: number, rad: number) => {
     touches.push({ x, y, r: rad });
@@ -1254,6 +1269,16 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       const panel = new Mesh(new PlaneGeometry(panelW * 0.82, sh * 0.9), grilleMaterial());
       panel.position.set(px, chin + sh * 0.42, 0.0015);
       g.add(panel);
+      frontBlocks.push([px - panelW * 0.4, px + panelW * 0.4, chin * 0.5 - chin * 0.14, chin * 0.5 + chin * 0.14]);
+      // Backlit VU meter in the lower half of the panel, under the dials.
+      const vw = panelW * 0.66;
+      const vh = vw * 0.68;
+      const vu = vuMeter(vw, vh);
+      const vy = chin + vh / 2 + 0.012;
+      vu.group.position.set(px, vy, 0.0025);
+      g.add(vu.group);
+      animate = vu.update;
+      frontBlocks.push([px - vw / 2 - 0.006, px + vw / 2 + 0.006, vy - vh / 2 - 0.008, vy + vh / 2 + 0.006]);
       knob(px, chin + sh * 0.95, panelW * 0.22);
       knob(px, chin + sh * 0.95 - panelW * 0.55, panelW * 0.17);
       touches.push({ x: px, y: chin * 0.5, r: panelW * 0.3 });
@@ -1286,6 +1311,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       grille.scale.set(chin * 0.55 / (sw * 0.44), (sw * 0.44) / (chin * 0.55), 1);
       grille.position.set(-sw * 0.22, chin * 0.5, 0.0015);
       g.add(grille);
+
       knob(sw * 0.22, chin * 0.5, chin * 0.14);
       knob(sw * 0.36, chin * 0.5, chin * 0.11);
       plate.position.set(-sw * 0.22, chin * 0.8, 0.0026);
@@ -1302,6 +1328,7 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       eject.position.set(sw * 0.44, chin * 0.42, 0.003);
       touches.push({ x: sw * 0.44, y: chin * 0.42, r: chin * 0.08 }, { x: sw * 0.18, y: chin * 0.42, r: sw * 0.1 });
       g.add(slot, eject);
+      frontBlocks.push([sw * 0.18 - sw * 0.22, sw * 0.18 + sw * 0.22, chin * 0.42 - chin * 0.06, chin * 0.42 + chin * 0.06]);
       plate.position.set(-sw * 0.24, chin * 0.42, 0.0026);
       plate.scale.setScalar(0.72);
       powerLed.position.set(sw * 0.44, chin * 0.72, 0.0015);
@@ -1319,10 +1346,12 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
       const trim = new Mesh(new BoxGeometry(caseW * 0.92, 0.004, 0.003), chromeMat);
       trim.position.set(0, chin * 0.9, 0.002);
       g.add(trim);
+      frontBlocks.push([-caseW / 2, caseW / 2, chin * 0.9 - 0.005, chin * 0.9 + 0.005]);
       for (const side of [-1, 1]) {
         const grille = new Mesh(new PlaneGeometry(sw * 0.2, chin * 0.4), grilleMaterial());
         grille.position.set(side * sw * 0.38, chin * 0.45, 0.0015);
         g.add(grille);
+
       }
       plate.position.set(0, chin * 0.45, 0.0026);
       plate.scale.setScalar(0.65);
@@ -1360,6 +1389,50 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
     st.rotation.z = (seed % 2 ? 1 : -1) * 0.06;
     g.add(st);
   });
+
+  // Sticker-bombing: colourful die-cut stickers in the free spots of the front and the shell sides.
+  {
+    const box = (cx: number, cy: number, hw: number, hh: number): FaceRect => [cx - hw, cx + hw, cy - hh, cy + hh];
+    const blocked: FaceRect[] = [
+      box(sx, chin + sh / 2, ow / 2 + 0.0045, oh / 2 + 0.0045),
+      box(plate.position.x, plate.position.y, sw * 0.2 * plate.scale.x + 0.003, sw * 0.04 * plate.scale.y + 0.003),
+      box(powerLed.position.x, powerLed.position.y, 0.009, 0.006),
+      box(hddLed.position.x, hddLed.position.y, 0.009, 0.006),
+      box(sx - sw * 0.3, chin + sh + top * 0.45, sw * 0.14 + 0.002, sw * 0.026 + 0.002),
+      ...touches.map((t) => box(t.x, t.y, t.r + 0.002, t.r + 0.002)),
+      ...frontBlocks,
+      ...stickers.map((_, i) => box(sx + sw * 0.28 - i * 0.07, chin + sh + top * 0.5, Math.min(0.075, sw * 0.28) / 2 + 0.002, Math.min(0.028, sw * 0.105) / 2 + 0.002)),
+    ];
+    const inset = r + 0.004;
+    const sideBlocked: FaceRect[] = [];
+    if (sideVents) sideBlocked.push([sideVents.z0 - 0.004, sideVents.z1 + 0.004, Math.min(...sideVents.y) - 0.006, Math.max(...sideVents.y) + 0.006]);
+    if (model === 'portable') sideBlocked.push([shellD * 0.5 - 0.016, shellD, caseH - 0.09, caseH]);
+    const rnd = mulberry(seed * 53 + 5);
+    // The hero camera sees each set's inner side (the one facing the middle of the wall) best.
+    const inner = stickerSide;
+    const side = (s: 1 | -1, count: number): StickerFace => ({
+      origin: new Vector3(s * caseW / 2, 0, s > 0 ? 0 : -shellD),
+      u: new Vector3(0, 0, -s),
+      v: new Vector3(0, 1, 0),
+      n: new Vector3(s, 0, 0),
+      area: [inset, shellD - inset, inset, caseH - inset],
+      blocked: sideBlocked,
+      count,
+      scale: [1.0, 1.5],
+      big: true,
+    });
+    const bomb = stickerBomb([
+      {
+        // Lifted clear of the speaker grilles (1.5 mm proud): stickers may go over them.
+        origin: new Vector3(0, 0, 0.0013), u: new Vector3(1, 0, 0), v: new Vector3(0, 1, 0), n: new Vector3(0, 0, 1),
+        area: [-caseW / 2 + inset, caseW / 2 - inset, inset, caseH - inset],
+        blocked, count: 4 + Math.floor(rnd() * 3), scale: [0.75, 1.15],
+      },
+      side(inner as 1 | -1, 4 + Math.floor(rnd() * 2)),
+      side(-inner as 1 | -1, 2),
+    ], seed);
+    if (bomb) g.add(bomb);
+  }
 
   // Paint the case wear now that knobs, vents and stickers are placed.
   const bandTop = 0;
@@ -1401,5 +1474,17 @@ export function buildCrt(id: string, screenW: number, variant: CrtVariant, model
 
   g.add(footprintShadow(caseW, shellD, caseW * 0.92, taper[0], depth));
 
-  return { group: g, screen, glass, sticky, plate, powerLed, hddLed, caseHeight: caseH, caseDepth: depth };
+  // Antennas: a whip on the left side bracket (leaning out toward the window), or rabbit ears on top.
+  if (extra.antenna === 'whip') {
+    const w = whipAntenna(0.5, 0.42, -0.16);
+    w.position.set(-caseW / 2, caseH - 0.04, -shellD * 0.72);
+    g.add(w);
+  } else if (extra.antenna === 'ears') {
+    const e = rabbitEars(0.36, 0.46, -0.2);
+    e.position.set(caseW * 0.04, caseH, -shellD * 0.55);
+    e.rotation.y = 0.15;
+    g.add(e);
+  }
+
+  return { group: g, screen, glass, sticky, plate, powerLed, hddLed, caseHeight: caseH, caseDepth: depth, update: animate };
 }

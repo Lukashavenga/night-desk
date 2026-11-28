@@ -16,6 +16,8 @@ export interface Slot {
   model: CrtModel;
   /** Little stickers slapped on the case. */
   stickers?: string[];
+  /** Bolted-on antenna. */
+  antenna?: 'whip' | 'ears';
 }
 
 interface ModelSpec {
@@ -83,9 +85,9 @@ const BOTTOM: RowItem[] = [
 
 /** Top row, stacked straight on the bottom row's cases, left → right (centre one is the big tube). */
 const TOP: RowItem[] = [
-  { z: -0.03, rotY: 0.1, screenW: 0.28, variant: 'beige', model: 'monitor', stickers: ['INSERT COIN'] },
+  { z: -0.03, rotY: 0.1, screenW: 0.28, variant: 'beige', model: 'monitor', stickers: ['INSERT COIN'], antenna: 'whip' },
   { z: -0.05, rotY: 0, screenW: 0.42, variant: 'grey', model: 'monitor' },
-  { z: -0.04, rotY: -0.09, screenW: 0.33, variant: 'black', model: 'slim' },
+  { z: -0.04, rotY: -0.09, screenW: 0.33, variant: 'black', model: 'slim', antenna: 'ears' },
 ];
 
 const bottom = pack(BOTTOM, deskY);

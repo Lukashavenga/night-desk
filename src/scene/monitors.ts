@@ -113,7 +113,7 @@ export class Monitors {
     this.infoScreens = [];
     channels.forEach((ch, i) => {
       const slot = heroSlot(i);
-      const build = buildCrt(ch.id, slot.screenW, slot.variant, slot.model, slot.stickers, i);
+      const build = buildCrt(ch.id, slot.screenW, slot.variant, slot.model, slot.stickers, i, { stickerSide: slot.x < 0 ? 1 : -1, antenna: slot.antenna });
       let source: ScreenSource;
       if (ch.screen === 'vibe') {
         source = new VibeScreen({ name: ch.name, arts: ch.arts ?? [] }, i, Math.round(this.opts.screenRes * 0.67));
@@ -167,6 +167,7 @@ export class Monitors {
     this.now = t;
     for (const m of this.monitors.values()) {
       m.source.update(t, dt);
+      m.build.update?.(t);
       const u = m.material.uniforms;
       u.uTime.value = t;
       u.uPowerT.value = t - m.poweredAt;

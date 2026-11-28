@@ -12,6 +12,8 @@ import { mechanicalKeyboard } from './keyboard';
 import { orchid, pothos } from './plants';
 import { mugWithSteam } from './coffeeMug';
 import { blob } from './contactShadows';
+import { neonKanaSign } from './neonKana';
+import { hazeSheet } from '../render/haze';
 import { agedBrass, mergeWood, oiledWood, woodify } from '../render/woodTex';
 import type { SkyState } from '../time/skyState';
 
@@ -589,7 +591,15 @@ export function buildDecor(opts: { particles: number }): Decor {
   const neon = neonSign();
   neon.group.position.set(0, 2.31, ROOM.wallZ + 0.08); // over the centre print (souvenirs.ts), top at 2.25
   neon.group.rotation.y = 0;
-  group.add(neon.group);
+  // ナイト in cyan glass, hung on chains from the transom in the window's right-hand pane.
+  const kana = neonKanaSign();
+  const win = ROOM.window;
+  const transomY = win.y0 + (win.y1 - win.y0) * 0.66 - 0.016;
+  kana.group.position.set(-0.69, transomY - 0.06 - 0.215, ROOM.wallZ + 0.035);
+  kana.group.rotation.y = 0.12;
+  const neons = new Group();
+  neons.add(neon.group, kana.group);
+  group.add(neons);
 
   const cndl = candle();
   cndl.group.position.set(-1.05, deskY, 0.18);
@@ -616,6 +626,19 @@ export function buildDecor(opts: { particles: number }): Decor {
   const motes = dust(260 * opts.particles);
   group.add(motes.points);
 
+  // Atmosphere. A violet glow hangs in the air behind the CRT stack (the cove light and the tubes'
+  // own spill scattering in the dust), warm sunset haze drifts in by the window, and a faint layer
+  // of room air sits up under the ceiling so the top of the frame isn't a flat black.
+  const hz = ROOM.wallZ;
+  const auraBack = hazeSheet(1.5, 1.5, { bottom: '#8a3cff', top: '#ff3db4', strength: 0.22, centre: [0.45, 0.28], radius: [0.55, 0.6], seed: 3 });
+  auraBack.mesh.position.set(0.3, 1.55, hz + 0.11);
+  const windowHaze = hazeSheet(1.7, 1.9, { bottom: '#ff7a3a', top: '#c25aa8', strength: 0.12, centre: [0.55, 0.35], radius: [0.6, 0.7], seed: 11 });
+  windowHaze.mesh.position.set(-1.12, 1.6, hz + 0.3);
+  const roomAir = hazeSheet(3.8, 1.2, { bottom: '#5a2a8a', top: '#2a1a4a', strength: 0.1, centre: [0.5, 0.4], radius: [0.75, 0.9], scale: 1.1, seed: 23 });
+  roomAir.mesh.position.set(0, 2.45, 0.35);
+  const hazes = [auraBack, windowHaze, roomAir];
+  for (const h of hazes) group.add(h.mesh);
+
   let boostUntil = 0;
   return {
     group,
@@ -623,17 +646,24 @@ export function buildDecor(opts: { particles: number }): Decor {
       mug.update(t, dt);
       lights.update(t, t < boostUntil ? 1 : 0);
       neon.update(t);
+      kana.update(t);
       cndl.update(t);
       const sunIn = Math.max(0, sky.sunDir.y > -0.02 ? sky.sunIntensity * (1 - sky.cloud * 0.8) : 0);
       motes.update(t, sunIn);
+      const dusk = Math.max(sky.night, 1 - sky.sunIntensity / 4);
+      for (const h of hazes) h.update(t);
+      auraBack.setStrength(0.55 + 0.45 * dusk);
+      // The window haze glows with the low sun and the sky's afterglow, and fades to a cool trace at night.
+      windowHaze.setStrength(Math.min(1.2, sunIn * 0.35 + 0.5 * (1 - sky.night) + 0.15));
       kb.setBacklight(kbColor.setHSL(0.78 + Math.sin(t * 0.25) * 0.06, 0.9, 0.55));
     },
     celebrate(now) {
       boostUntil = now + 2.5;
     },
-    neon: neon.group,
+    neon: neons,
     buzzNeon(now) {
       neon.buzz(now);
+      kana.buzz(now);
     },
   };
 }
