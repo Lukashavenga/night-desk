@@ -7,3 +7,9 @@ screenshots/review/
 
 # Local mirror of the real Project Board (personal data)
 /data/
+
+# Local configs and env stay on this machine
+.claude/
+.env
+.env.*
+!.env.example
