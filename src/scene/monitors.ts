@@ -6,6 +6,7 @@ import { InfoScreen, type DeskInfo } from '../screens/infoScreens';
 import { VibeScreen } from '../screens/screens';
 import { buildCrt, plateTexture, type CrtBuild } from './crt';
 import { heroSlot, type Slot } from './layout';
+import { batchStatic } from '../render/staticBatch';
 
 interface Monitor {
   channel: Channel;
@@ -149,6 +150,8 @@ export class Monitors {
       build.group.rotation.y = slot.rotY;
       this.group.add(build.group);
       this.dress?.(build, slot, i);
+      // ~40 small meshes per set (case, knobs, greebles, screws, stickers) collapse to one per material.
+      batchStatic(build.group);
       // Stagger the power-on so the wall flickers to life one tube at a time.
       this.monitors.set(ch.id, { channel: ch, slot, build, source, material, poweredAt: this.now + 0.25 + i * 0.18, hddUntil: 0, emissive: pic.emissive, spill });
     });

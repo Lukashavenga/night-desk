@@ -15,6 +15,7 @@ export class Water {
   private readonly mirrorCam = new PerspectiveCamera();
   private readonly textureMatrix = new Matrix4();
   private frame = 0;
+  private lightSync = 0;
 
   constructor(resolution: { width: number; height: number }, private readonly everyNFrames = 1) {
     this.target = new WebGLRenderTarget(resolution.width, resolution.height, { type: HalfFloatType, depthBuffer: true });
@@ -98,6 +99,14 @@ export class Water {
 
   /** Render the mirrored view of layer REFLECT_LAYER into the reflection target. */
   update(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
+    // Every light must be in the reflection layer too. Otherwise this pass collects a different light
+    // set than the main pass, three's light-state hash flips twice a frame, and every material in the
+    // room re-validates its shader program on every main render (the single biggest CPU cost on phones).
+    // Distance-limited room lights don't reach the city; the rest already light it in the main view.
+    if (this.lightSync-- <= 0) {
+      this.lightSync = 120;
+      scene.traverse((o) => { if ((o as { isLight?: boolean }).isLight) o.layers.enable(REFLECT_LAYER); });
+    }
     if (this.frame++ % this.everyNFrames !== 0) return;
     const cam = camera as PerspectiveCamera;
     const mc = this.mirrorCam;

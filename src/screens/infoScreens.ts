@@ -40,7 +40,14 @@ const WX_TEXT: Record<WeatherKind, string> = {
   clear: 'CLEAR', partly: 'PARTLY CLOUDY', cloudy: 'OVERCAST', fog: 'FOG', drizzle: 'DRIZZLE', rain: 'RAIN', snow: 'SNOW', storm: 'STORM',
 };
 
-const fmt = (d: Date, tz: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', ...o }).format(d);
+const fmtCache = new Map<string, Intl.DateTimeFormat>();
+/** Formats in a time zone; formatters are cached (building one per call was the screens' main CPU cost). */
+const fmt = (d: Date, tz: string, o: Intl.DateTimeFormatOptions) => {
+  const key = tz + JSON.stringify(o);
+  let f = fmtCache.get(key);
+  if (!f) fmtCache.set(key, (f = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', ...o })));
+  return f.format(d);
+};
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLines: number): string[] {
   const words = text.split(/\s+/).filter(Boolean);

@@ -1,6 +1,52 @@
 import {
-  AdditiveBlending, Color, CylinderGeometry, DoubleSide, Mesh, PlaneGeometry, ShaderMaterial, Vector2, type ColorRepresentation,
+  AdditiveBlending, Color, CylinderGeometry, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, PlaneGeometry,
+  RedFormat, RepeatWrapping, ShaderMaterial, Vector2, type ColorRepresentation,
 } from 'three';
+
+/**
+ * The same 4-octave value-noise fbm the shaders used to compute per pixel, baked once into a small
+ * tiling texture (the base octave spans 8 texels-cells across the tile). Two texture reads instead of
+ * ~32 hash evaluations per pixel per sheet: the same drifting smoke for a fraction of the GPU time,
+ * which matters on phones where the haze covers a large share of the screen.
+ */
+let noiseTex: DataTexture | undefined;
+function bakedNoise(): DataTexture {
+  if (noiseTex) return noiseTex;
+  const N = 256;
+  const data = new Uint8Array(N * N);
+  const hash = (x: number, y: number, p: number) => {
+    const xi = ((x % p) + p) % p;
+    const yi = ((y % p) + p) % p;
+    let h = Math.imul(xi * 374761393 + yi * 668265263 + p * 1013904223, 1274126177);
+    h = Math.imul(h ^ (h >>> 13), 1103515245);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const vnoise = (x: number, y: number, p: number) => {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy, p), b = hash(ix + 1, iy, p), c = hash(ix, iy + 1, p), d = hash(ix + 1, iy + 1, p);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let v = 0;
+    let amp = 0.5;
+    let period = 8;
+    for (let o = 0; o < 4; o++) {
+      v += amp * vnoise((x / N) * period, (y / N) * period, period);
+      amp *= 0.5;
+      period *= 2;
+    }
+    data[y * N + x] = Math.round(Math.min(1, v / 0.9375) * 255);
+  }
+  noiseTex = new DataTexture(data, N, N, RedFormat);
+  noiseTex.wrapS = noiseTex.wrapT = RepeatWrapping;
+  noiseTex.magFilter = LinearFilter;
+  noiseTex.minFilter = LinearMipmapLinearFilter;
+  noiseTex.generateMipmaps = true;
+  noiseTex.needsUpdate = true;
+  return noiseTex;
+}
 
 /**
  * Cheap atmosphere: no raymarching, just additive sheets and cones that read as light in a slightly
@@ -10,17 +56,9 @@ import {
  */
 
 const NOISE = /* glsl */ `
-  float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-  float noise(vec2 p) {
-    vec2 i = floor(p); vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-  }
-  float fbm(vec2 p) {
-    float v = 0.0; float a = 0.5;
-    for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + vec2(17.1, 9.3); a *= 0.5; }
-    return v;
-  }
+  uniform sampler2D uNoise;
+  // Baked 4-octave fbm, one base-octave cell per unit of p (the tile holds 8 cells).
+  float fbm(vec2 p) { return texture2D(uNoise, p * 0.125).r * 0.94; }
 `;
 
 export interface HazeSheet {
@@ -44,6 +82,7 @@ export function hazeSheet(w: number, h: number, opts: {
       uRadius: { value: new Vector2(...(opts.radius ?? [0.6, 0.6])) },
       uScale: { value: new Vector2(w, h).multiplyScalar(opts.scale ?? 1.6) },
       uSeed: { value: opts.seed ?? 0 },
+      uNoise: { value: bakedNoise() },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -101,7 +140,7 @@ export interface LightCone {
 export function lightCone(len: number, r0: number, r1: number, color: ColorRepresentation, strength: number): LightCone {
   const geo = new CylinderGeometry(r0, r1, len, 40, 1, true).translate(0, -len / 2, 0);
   const material = new ShaderMaterial({
-    uniforms: { uColor: { value: new Color(color) }, uStrength: { value: strength }, uLen: { value: len }, uTime: { value: 0 } },
+    uniforms: { uColor: { value: new Color(color) }, uStrength: { value: strength }, uLen: { value: len }, uTime: { value: 0 }, uNoise: { value: bakedNoise() } },
     vertexShader: /* glsl */ `
       varying float vAlong; varying vec3 vN; varying vec3 vV; varying vec3 vPos;
       uniform float uLen;

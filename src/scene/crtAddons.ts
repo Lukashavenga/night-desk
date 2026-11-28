@@ -159,6 +159,7 @@ export function vuMeter(w = 0.07, h = 0.048): { group: Group; update(t: number):
   // Needle: pivots at the bottom centre of the face (its hub is hidden under the bezel lip).
   const needlePivot = new Group();
   needlePivot.position.set(0, -h / 2 + h * 0.02, 0.0012);
+  needlePivot.userData.dynamic = true; // swings every frame: keep it out of static batching
   const needle = new Mesh(new BoxGeometry(0.0007, h * 0.82, 0.0004).translate(0, (h * 0.82) / 2, 0), new MeshBasicMaterial({ color: '#141210' }));
   needlePivot.add(needle);
   g.add(needlePivot);

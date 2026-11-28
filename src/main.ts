@@ -1,7 +1,7 @@
 import '@fontsource/vt323/400.css';
 import './style.css';
 import {
-  Color, CubeCamera, HalfFloatType, NoToneMapping, PCFShadowMap, PMREMGenerator, SRGBColorSpace, Scene, Timer,
+  Color, CubeCamera, type Camera, HalfFloatType, NoToneMapping, PCFShadowMap, PMREMGenerator, SRGBColorSpace, Scene, Timer,
   WebGLCubeRenderTarget, WebGLRenderer, type WebGLRenderTarget,
 } from 'three';
 import { createBoard } from './data';
@@ -9,6 +9,8 @@ import { WeatherService } from './data/weather';
 import { HeroCamera } from './render/heroCamera';
 import { createPost } from './render/post';
 import { ShadowScheduler } from './render/shadowScheduler';
+import { batchStatic } from './render/staticBatch';
+import { AdaptiveResolution } from './render/adaptiveRes';
 import { detectQuality } from './render/quality';
 import { Monitors } from './scene/monitors';
 import { buildRoom } from './scene/room';
@@ -201,6 +203,29 @@ async function main(): Promise<void> {
     envRT = pmrem.fromCubemap(cubeRT.texture);
     scene.environment = envRT.texture;
   };
+  // Periodic refreshes render one cube face per frame and filter on the seventh, instead of six full
+  // scene renders in one frame (a visible hitch every 30 s on phones).
+  let envFace = -1;
+  const envStep = () => {
+    if (envFace < 0) return;
+    if (envFace < 6) {
+      const prev = renderer.getRenderTarget();
+      const prevFace = renderer.getActiveCubeFace();
+      const prevMip = renderer.getActiveMipmapLevel();
+      const mips = cubeRT.texture.generateMipmaps;
+      cubeRT.texture.generateMipmaps = envFace === 5 ? mips : false;
+      renderer.setRenderTarget(cubeRT, envFace);
+      renderer.render(scene, cubeCam.children[envFace] as Camera);
+      cubeRT.texture.generateMipmaps = mips;
+      renderer.setRenderTarget(prev, prevFace, prevMip);
+      envFace++;
+      return;
+    }
+    envRT?.dispose();
+    envRT = pmrem.fromCubemap(cubeRT.texture);
+    scene.environment = envRT.texture;
+    envFace = -1;
+  };
   scene.environmentIntensity = 0.85;
   // Give every material its env map *before* anything renders: otherwise the first frame compiles
   // ~100 programs without IBL, then the env lands and they all recompile with it (doubling load).
@@ -229,6 +254,15 @@ async function main(): Promise<void> {
     frameCam();
   });
 
+  // Static batching: merge same-material meshes of the static subtrees (draw calls, not pixels, limit
+  // phones). Clickable and animated groups keep their own meshes.
+  batchStatic(room.group, { skip: [room.lampGroup] });
+  batchStatic(room.lampGroup);
+  batchStatic(decor.group, { skip: [decor.neon], skipNames: ['mug', 'candle'] });
+  batchStatic(dressing.group, { skip: dressing.clickables.flatMap((c) => c.objects), skipNames: ['lantern', 'snow_globe', 'shelf_dressing'] });
+  batchStatic(viking.head);
+  batchStatic(viking.group, { skip: [viking.head] });
+
   // Compile every program up front, in parallel where the driver supports it
   // (KHR_parallel_shader_compile), instead of one blocking compile per material on first draw.
   await renderer.compileAsync(scene, hero.camera, scene).catch(() => undefined);
@@ -240,10 +274,20 @@ async function main(): Promise<void> {
   timer.connect(document);
   let frames = 0;
   let lastEnv = -Infinity;
+  // Matrices are updated once per frame below (after every update, before the shadow check), not again
+  // by each render pass (water reflection, env capture, main render).
+  scene.matrixWorldAutoUpdate = false;
+  // Render scale follows the device: unchanged where it keeps up, a little softer where it can't
+  // (never in ?still screenshots).
+  const adaptive = params.has('still') ? undefined : new AdaptiveResolution(quality.pixelRatio, Math.max(0.75, quality.pixelRatio * 0.55), (pr) => {
+    renderer.setPixelRatio(pr);
+    post.setSize(container.clientWidth, container.clientHeight);
+  });
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     const dt = timer.getDelta();
     const t = timer.getElapsed();
+    if (frames > 60) adaptive?.update(dt);
     elapsed = t;
     const date = time.now();
     updateSkyState(sky, date);
@@ -261,10 +305,15 @@ async function main(): Promise<void> {
     viking.update(dt, t);
     dressing.update(t);
     fx.update(t);
-    if (frames === 3 || t - lastEnv > 30) {
+    if (frames === 3) {
       refreshEnv();
       lastEnv = t;
+    } else if (t - lastEnv > 30 && envFace < 0) {
+      envFace = 0;
+      lastEnv = t;
     }
+    envStep();
+    scene.updateMatrixWorld();
     shadows.check();
     post.composer.render(dt);
     stats?.(dt);

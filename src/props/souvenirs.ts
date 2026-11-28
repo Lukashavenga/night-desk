@@ -756,6 +756,9 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   group.add(book);
 
   const cat = luckyCat(fx);
+  // The waving paw is tiny and never still: as a shadow caster it forced every shadow map to re-render
+  // each frame. The cat's contact shadow grounds it.
+  cat.paw.traverse((o) => { o.castShadow = false; });
   cat.group.position.set(-1.03, deskY, 0.36);
   cat.group.rotation.y = 0.45;
   group.add(cat.group);

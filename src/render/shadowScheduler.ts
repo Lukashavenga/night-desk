@@ -7,6 +7,14 @@ const STRIDE = 19;
 /** A sun creeping across the sky only re-renders its map once it has turned this far (≈3 mm at the desk). */
 const SUN_STEP_COS = Math.cos((0.08 * Math.PI) / 180);
 const SCAN_EVERY = 30;
+/**
+ * How far a caster must move before its shadow is re-rendered: rotation/scale terms (~1.7 degrees) and
+ * translation (3 mm). The bobblehead's idle sway and similar sub-degree jiggles stay under it (their
+ * shadows would shift by well under a millimetre), so they no longer re-render every map every frame;
+ * a bonk or a real move still does.
+ */
+const ROT_EPS = 0.03;
+const POS_EPS = 0.003;
 const WARMUP_FRAMES = 90;
 
 /**
@@ -79,11 +87,17 @@ export class ShadowScheduler {
       const c = this.casters[i];
       const e = c.matrixWorld.elements;
       const o = i * STRIDE;
+      let moved = false;
       for (let k = 0; k < 16; k++) {
-        if (s[o + k] !== e[k]) {
-          s[o + k] = e[k];
-          changed = true;
+        const eps = k >= 12 ? POS_EPS : ROT_EPS;
+        if (!(Math.abs(s[o + k] - e[k]) <= eps)) {
+          moved = true;
+          break;
         }
+      }
+      if (moved) {
+        for (let k = 0; k < 16; k++) s[o + k] = e[k];
+        changed = true;
       }
       let vis = 1;
       for (let p: Object3D | null = c; p; p = p.parent) {
@@ -106,8 +120,9 @@ export class ShadowScheduler {
 
   check(): void {
     if (++this.frame % SCAN_EVERY === 0) this.scan();
-    // World matrices as they will be drawn this frame.
-    this.scene.updateMatrixWorld();
+    // World matrices as they will be drawn this frame (the main loop does this itself when it has
+    // turned the scene's auto-update off).
+    if (this.scene.matrixWorldAutoUpdate) this.scene.updateMatrixWorld();
     const all = this.castersChanged() || this.dirty > 0;
     if (this.dirty > 0) this.dirty--;
 

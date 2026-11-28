@@ -261,6 +261,7 @@ export function ledDigits(text: string, digitH = 0.012, color: LampColor = 'red'
   ]), plateMat));
   const dot = new Mesh(new CircleGeometry(digitH * 0.07, 10), new MeshBasicMaterial({ color: lit.clone().multiplyScalar(2.4), toneMapped: false }));
   dot.position.set(w / 2 - pad * 0.55, -digitH * 0.44, 0.0004);
+  dot.userData.dynamic = true; // blinks: keep it out of static batching
   g.add(dot);
   return { group: g, w: w + 2 * t, h: h + 2 * t, update: (time) => { dot.visible = Math.sin(time * Math.PI) > 0; } };
 }
