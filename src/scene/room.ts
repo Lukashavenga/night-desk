@@ -649,8 +649,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       sun.color.copy(s.sunColor);
       sun.intensity = up ? s.sunIntensity * (1 - s.cloud * 0.75) * 1.7 : 0;
       // castShadow stays on: toggling it changes the shadow-light count and recompiles every shader.
-      sun.shadow.autoUpdate = up; // but skip re-rendering its shadow map while the sun is down
-      if (up) sun.shadow.needsUpdate = true;
+      // Its map is re-rendered by the ShadowScheduler only when the sun has moved noticeably.
       hemi.color.copy(s.zenith).lerp(s.horizon, 0.5).lerp(lampC, 0.18).lerp(duskC, 0.4 + 0.2 * s.night);
       hemi.intensity = 0.32 + s.ambient * 0.36;
       skyFill.intensity = 0.15 + 0.25 * s.night;

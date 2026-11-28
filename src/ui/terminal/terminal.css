@@ -570,7 +570,7 @@
   background: rgb(3 10 8 / 0.95); border-right: 1.5px solid var(--line2); border-top: 1.5px solid var(--line2);
   transform: rotate(45deg); clip-path: polygon(0 0, 100% 0, 100% 100%);
 }
-.tm-ntext { display: grid; min-height: 3.4em; font: 14px/1.7 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--hi); text-shadow: 0 0 6px rgb(228 255 243 / 0.4); overflow-wrap: anywhere; }
+.tm-ntext { display: grid; min-height: 3.4em; white-space: pre-line; font: 14px/1.7 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--hi); text-shadow: 0 0 6px rgb(228 255 243 / 0.4); overflow-wrap: anywhere; }
 .tm-ntext > span { grid-area: 1 / 1; }
 .tm-ntext .full { visibility: hidden; }
 .tm-ntext > span::before { content: '> '; color: var(--g); }

@@ -1,0 +1,21 @@
+import { createServer } from 'vite';
+import { chromium } from 'playwright';
+const server = await createServer({ server: { port: 5295, strictPort: true }, logLevel: 'error' });
+await server.listen();
+const browser = await chromium.launch({ args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+await page.goto('http://localhost:5295/?mock&weather=partly&time=16:08', { timeout: 300000 });
+await page.waitForFunction(() => window.__sceneReady === true, null, { timeout: 300000 });
+await page.waitForTimeout(2000);
+console.log(JSON.stringify(await page.evaluate(async () => {
+  const s = window.__scene; const casters = []; const lights = [];
+  s.traverse(o => { if (o.isMesh && o.castShadow) casters.push(o); if (o.isLight && o.castShadow) lights.push(o); });
+  const snap = () => [casters.map(o => Array.from(o.matrixWorld.elements)), lights.map(l => [...l.matrixWorld.elements, ...(l.target?.matrixWorld.elements ?? [])])];
+  const name = (o) => { let p = o, path = []; while (p && p !== s) { path.unshift(p.name || p.type); p = p.parent; } return path.join('/'); };
+  const [a, la] = snap(); await new Promise(r => setTimeout(r, 4000)); const [b, lb] = snap();
+  const diff = (x, y) => x.reduce((m, v, k) => Math.max(m, Math.abs(v - y[k])), 0);
+  const moved = {}; casters.forEach((o, i) => { const d = diff(a[i], b[i]); if (d > 1e-6) { const k = name(o).split('/').slice(0, 3).join('/'); moved[k] = Math.max(moved[k] ?? 0, d); } });
+  const u0 = window.__shadows().updates; const f0 = performance.now(); let n = 0; await new Promise(r => { const t = () => { n++; performance.now() - f0 < 4000 ? requestAnimationFrame(t) : r(); }; requestAnimationFrame(t); });
+  return { shadowUpdates: window.__shadows().updates - u0, frames: n, casters: casters.length, moved, lights: lights.map((l, i) => [l.type, l.name, diff(la[i], lb[i])]) };
+}), null, 1));
+await browser.close(); await server.close();

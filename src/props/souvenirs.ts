@@ -21,7 +21,6 @@ import knightCafeUrl from '../../assets/channels/knight.jpg';
 import { heroSlot } from '../scene/layout';
 import { NOTEBOOK_STAND, sketchbook } from './notebook';
 import { blob } from './contactShadows';
-import { sleepingCat } from './companions';
 import { buildShelfDressing } from './shelfDressing';
 
 const loader = new TextureLoader();
@@ -783,16 +782,6 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   m.rotation.y = 0.1;
   group.add(m);
 
-  // A white cat asleep on the free front-right corner of the desk, curled toward the room.
-  const kitty = sleepingCat();
-  kitty.group.position.set(1.17, deskY, 0.41);
-  kitty.group.rotation.y = 0.5;
-  kitty.group.scale.setScalar(1.3);
-  const kittyShadow = blob(0.3, 0.24, 0.6);
-  kittyShadow.position.y = 0.0015;
-  kitty.group.add(kittyShadow);
-  group.add(kitty.group);
-
   const phones = headphonesOnStand();
   phones.position.set(1.12, deskY, 0.16);
   phones.rotation.y = -0.6;
@@ -804,7 +793,6 @@ export function buildSetDressing(fx: FloatText): SetDressing {
       lamp.update(t);
       globe.update(t);
       cat.update(t);
-      kitty.update(t);
     },
     clickables: [{ objects: [cat.group], onClick: (now) => cat.click(now) }],
     dressCrt(build, _slot, index) {

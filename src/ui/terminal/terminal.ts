@@ -9,6 +9,7 @@ import { feedback, isMuted, setMuted } from './feedback';
 import { icon, type IconName } from './icons';
 import './terminal.css';
 import dungeonUrl from '../../../assets/terminal/dungeon.png';
+import { quoteOfTheDay } from './quotes';
 import realmUrl from '../../../assets/terminal/fjord-banner.jpg';
 import eyesUrl from '../../../assets/terminal/speaker.jpg';
 
@@ -730,24 +731,14 @@ export class Terminal {
     }
   }
 
-  /** Text-adventure narration over the banner, typed out letter by letter. */
+  /** Vesper's line over the banner, typed out letter by letter. */
   private narrate(): void {
     const p = this.$<HTMLElement>('.tm-ntext');
     const el = p?.querySelector<HTMLElement>('.typed');
     if (!p || !el) return;
-    const live = this.live();
-    const you = live.filter((p) => attentionOf(p) === 'you');
-    const wait = live.filter((p) => attentionOf(p) === 'waiting');
-    const w = this.weather;
-    const lines = [
-      `${live.length} screens hum in the dark of the room in which you sit.`,
-      you.length
-        ? `${you.length === 1 ? `one of them, ${you[0].name.toLowerCase()},` : `${you.length} of them`} flicker${you.length === 1 ? 's' : ''} red and demand${you.length === 1 ? 's' : ''} your hand.`
-        : 'none of them demand your hand tonight.',
-      wait.length ? `a raven is still out, carrying word for ${wait[0].waitingOn.toLowerCase() || 'someone'}.` : '',
-      w ? `beyond the glass, ${WX[w.kind].text} over amsterdam. ${Math.round(w.temp)} degrees.` : '',
-    ].filter(Boolean);
-    const text = lines.join(' ');
+    // Vesper speaks one line of old wisdom about work and time (one per day).
+    const q = quoteOfTheDay();
+    const text = `vesper murmurs: "${q.text}" — ${q.by}`;
     if (p.dataset.text === text) return;
     p.dataset.text = text;
     // The full text sits invisibly underneath, so the box has its final size while it types.

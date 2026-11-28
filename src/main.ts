@@ -8,6 +8,7 @@ import { createBoard } from './data';
 import { WeatherService } from './data/weather';
 import { HeroCamera } from './render/heroCamera';
 import { createPost } from './render/post';
+import { ShadowScheduler } from './render/shadowScheduler';
 import { detectQuality } from './render/quality';
 import { Monitors } from './scene/monitors';
 import { buildRoom } from './scene/room';
@@ -22,7 +23,6 @@ import { Pointer } from './interact/pointer';
 import { D20 } from './props/d20';
 import { buildDecor } from './props/decor';
 import { FloatText } from './props/floatText';
-import { LedClock } from './props/ledClock';
 import { Viking } from './props/viking';
 import { Stickies } from './ui/stickies';
 import { buildSetDressing } from './props/souvenirs';
@@ -89,13 +89,9 @@ async function main(): Promise<void> {
     syncScreens();
   });
 
-  // Desk props: decor, clock, d20, viking bobblehead.
+  // Desk props: decor, d20, viking bobblehead.
   const decor = buildDecor({ particles: quality.particles });
   scene.add(decor.group);
-  const clock = new LedClock();
-  clock.group.position.set(0.88, ROOM.deskTop, 0.33);
-  clock.group.rotation.y = -0.32;
-  scene.add(clock.group);
   let elapsed = 0;
   const d20 = new D20(fx, (n) => n === 20 && decor.celebrate(elapsed), 0.032);
   d20.group.position.set(0.54, ROOM.deskTop + 0.002, 0.45);
@@ -105,9 +101,8 @@ async function main(): Promise<void> {
   viking.group.rotation.y = 0.25;
   scene.add(viking.group);
 
-  clock.group.name = 'led_clock';
   addContactShadows(scene, [
-    'viking', 'led_clock', 'mug', 'keyboard', 'photo_frame_cats', 'lamp', 'lucky_cat', 'goblin_mini',
+    'viking', 'mug', 'keyboard', 'photo_frame_cats', 'lamp', 'lucky_cat', 'goblin_mini',
     'rubber_duck', 'cassettes', 'mouse', 'headphones', 'lantern', 'snow_globe', 'longship_model', 'sketchbook',
   ]);
 
@@ -213,7 +208,7 @@ async function main(): Promise<void> {
   envRT = pmrem.fromCubemap(cubeRT.texture);
   scene.environment = envRT.texture;
 
-  if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __room: room, __sky: sky, __time: time, __weather: weather, __hero: hero, __d20: d20, __viking: viking, __stickies: stickies, __renderer: renderer });
+  if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __room: room, __sky: sky, __time: time, __weather: weather, __hero: hero, __d20: d20, __viking: viking, __stickies: stickies, __renderer: renderer, __post: post, __monitors: monitors, __outside: outside, __shadows: () => shadows });
 
   const camId = params.get('cam');
   const frameCam = () => {
@@ -238,6 +233,8 @@ async function main(): Promise<void> {
   // (KHR_parallel_shader_compile), instead of one blocking compile per material on first draw.
   await renderer.compileAsync(scene, hero.camera, scene).catch(() => undefined);
 
+  // Shadow maps re-render only when a light or caster changed (the room is nearly static).
+  const shadows = new ShadowScheduler(renderer, scene);
   const stats = params.has('stats') ? createStats() : undefined;
   const timer = new Timer();
   timer.connect(document);
@@ -260,7 +257,6 @@ async function main(): Promise<void> {
     monitors.update(t, dt);
     outside.update(t, sky, renderer, hero.camera);
     decor.update(t, dt, sky);
-    clock.update(date);
     d20.update(t);
     viking.update(dt, t);
     dressing.update(t);
@@ -269,6 +265,7 @@ async function main(): Promise<void> {
       refreshEnv();
       lastEnv = t;
     }
+    shadows.check();
     post.composer.render(dt);
     stats?.(dt);
     if (++frames === 12) window.__sceneReady = true;
