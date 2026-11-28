@@ -74,7 +74,10 @@ const topExtents = (wUnits: number) => {
 };
 
 /** Legend atlas (albedo) and shine-through mask (emissive), one cell per key. */
-function atlases(keys: Key[]): { map: CanvasTexture; glow: CanvasTexture } {
+/** Keys that take a daily beating: their tops polish shiny and their legends rub away. */
+const WORN = new Set(['W', 'A', 'S', 'D', 'E', 'Q', 'R', 'F', 'Shift', 'Ctrl', 'Enter', 'Bksp', 'Backspace', 'Tab', 'Esc', 'Spc', 'Space', 'Alt', 'Cmd', 'Fn']);
+
+function atlases(keys: Key[]): { map: CanvasTexture; glow: CanvasTexture; rough: CanvasTexture } {
   const rows = Math.ceil(keys.length / COLS);
   const a = document.createElement('canvas');
   const g = document.createElement('canvas');
@@ -84,6 +87,12 @@ function atlases(keys: Key[]): { map: CanvasTexture; glow: CanvasTexture } {
   const gc = g.getContext('2d')!;
   gc.fillStyle = '#000';
   gc.fillRect(0, 0, g.width, g.height);
+  const rc = document.createElement('canvas');
+  rc.width = a.width;
+  rc.height = a.height;
+  const rx = rc.getContext('2d')!;
+  rx.fillStyle = 'rgb(168,168,168)';
+  rx.fillRect(0, 0, rc.width, rc.height);
   const rand = rng(11);
   keys.forEach((key, i) => {
     const x = (i % COLS) * CELL;
@@ -100,6 +109,25 @@ function atlases(keys: Key[]): { map: CanvasTexture; glow: CanvasTexture } {
     sheen.addColorStop(1, 'rgba(0,0,0,0.05)');
     ac.fillStyle = sheen;
     ac.fillRect(x, y, CELL, CELL);
+    // Grime: skin oil and dust darken toward the cap's edges; a few crumbs of dust.
+    const vg = ac.createRadialGradient(x + CELL / 2, y + CELL / 2, CELL * 0.18, x + CELL / 2, y + CELL / 2, CELL * 0.72);
+    vg.addColorStop(0, 'rgba(20,14,10,0)');
+    vg.addColorStop(1, 'rgba(20,14,10,0.2)');
+    ac.fillStyle = vg;
+    ac.fillRect(x, y, CELL, CELL);
+    for (let n = 0; n < 10; n++) {
+      ac.fillStyle = `rgba(200,190,170,${0.06 + rand() * 0.1})`;
+      ac.fillRect(x + rand() * CELL, y + rand() * CELL, 1 + rand() * 2, 1 + rand() * 2);
+    }
+    const worn = WORN.has(key.label) || key.w >= 5;
+    if (worn) {
+      // Polished: the centre of the top goes smooth and glossy where the finger lands.
+      const pg = rx.createRadialGradient(x + CELL / 2, y + CELL * 0.55, 0, x + CELL / 2, y + CELL * 0.55, CELL * 0.42);
+      pg.addColorStop(0, 'rgb(70,70,70)');
+      pg.addColorStop(1, 'rgba(168,168,168,0)');
+      rx.fillStyle = pg;
+      rx.fillRect(x, y, CELL, CELL);
+    }
     if (!key.label) return;
     // The cell maps onto the cap's top face; squash text so wide caps don't stretch it.
     const { tw, td } = topExtents(key.w);
@@ -125,6 +153,22 @@ function atlases(keys: Key[]): { map: CanvasTexture; glow: CanvasTexture } {
       }
       ctx.restore();
     }
+    // Rubbed-away legends on the worn keys: blotches of cap colour (and dark in the glow mask).
+    if (worn) {
+      for (let n = 0; n < 7; n++) {
+        const bx = x + CELL * (0.25 + rand() * 0.5);
+        const by = y + CELL * (0.3 + rand() * 0.45);
+        const br = CELL * (0.06 + rand() * 0.12);
+        for (const [ctx, col] of [[ac, COLORS[key.kind]], [gc, '#000000']] as const) {
+          ctx.globalAlpha = 0.45 + rand() * 0.4;
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.ellipse(bx, by, br, br * 0.6, rand() * Math.PI, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      }
+    }
   });
   // Soft-edge the shine-through mask so legends glow rather than stamp.
   const blur = document.createElement('canvas');
@@ -139,7 +183,9 @@ function atlases(keys: Key[]): { map: CanvasTexture; glow: CanvasTexture } {
   const glow = new CanvasTexture(blur);
   glow.colorSpace = NoColorSpace;
   glow.anisotropy = 8;
-  return { map, glow };
+  const rough = new CanvasTexture(rc);
+  rough.colorSpace = NoColorSpace;
+  return { map, glow, rough };
 }
 
 /** Rounded-rect ring, with extra samples along the long edges of wide caps. Same count for a given nx. */
@@ -335,7 +381,7 @@ export function mechanicalKeyboard(): Keyboard {
   const group = new Group();
   group.name = 'keyboard';
   const keys = ROWS.flat();
-  const { map, glow } = atlases(keys);
+  const { map, glow, rough } = atlases(keys);
   const cellsY = Math.ceil(keys.length / COLS);
 
   const width = 16 * U;
@@ -488,7 +534,7 @@ export function mechanicalKeyboard(): Keyboard {
 
   // Caps: one merged mesh, legends + shine-through + skirt bleed.
   const capsMat = new MeshPhysicalMaterial({
-    map, roughness: 0.64, specularIntensity: 0.5, sheen: 0.1, sheenRoughness: 0.75, sheenColor: '#ffffff',
+    map, roughness: 1, roughnessMap: rough, specularIntensity: 0.5, sheen: 0.1, sheenRoughness: 0.75, sheenColor: '#ffffff',
     emissiveMap: glow, emissive: backlight.clone(), emissiveIntensity: 1.5,
   });
   const bleedColor = { value: backlight.clone().multiplyScalar(0.6) };

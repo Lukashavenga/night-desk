@@ -92,18 +92,27 @@ const TOP: RowItem[] = [
 
 const bottom = pack(BOTTOM, deskY);
 /**
- * Each top-row set rests on the tallest bottom-row case under its footprint (the others leave a
- * gap of a centimetre or two, as in a real stack). No shelf: the wall reads as one mass of tubes.
+ * The top row stands on a steel rack shelf over the bottom row (crtRack.ts): resting the sets on
+ * each other left them hovering a centimetre or two over their shorter neighbours.
  */
-const top = pack(TOP, 0).map((t) => {
-  const w = crtDims(t.screenW, t.model).caseW;
-  const under = bottom.filter((b) => {
-    const bw = crtDims(b.screenW, b.model).caseW;
-    return Math.abs(b.x - t.x) < (w + bw) / 2 - 0.01;
-  });
-  const h = Math.max(...under.map((b) => crtDims(b.screenW, b.model).caseH));
-  return { ...t, y: deskY + h };
-});
+const tallest = Math.max(...bottom.map((b) => crtDims(b.screenW, b.model).caseH));
+const leftEdge = bottom[0].x - crtDims(bottom[0].screenW, bottom[0].model).caseW / 2;
+const rightEdge = bottom[3].x + crtDims(bottom[3].screenW, bottom[3].model).caseW / 2;
+/** The rack the top row stands on: shelf plate extents and heights (world metres). */
+export const RACK = {
+  x0: leftEdge - 0.045,
+  x1: rightEdge + 0.045,
+  zFront: 0.06,
+  zBack: ROOM.wallZ + 0.045,
+  /** Underside of the shelf plate: a finger's clearance over the tallest bottom-row set. */
+  under: deskY + tallest + 0.014,
+  thick: 0.012,
+  get top() { return this.under + this.thick; },
+  /** Height of the front lip (a folded channel that stiffens the plate). */
+  lip: 0.024,
+  post: 0.03,
+};
+const top = pack(TOP, 0).map((t) => ({ ...t, y: RACK.top }));
 
 /** Wall positions: 0 = big centre tube, 1 top-left, 2 top-right, 3–6 bottom row L→R. */
 const HERO: Slot[] = [top[1], top[0], top[2], ...bottom];

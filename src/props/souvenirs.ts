@@ -665,7 +665,7 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   const zr = ROOM.wallZ + 0.12;
   group.add(realIvy([
     [v(-1.9, rodY, zr), v(-1.6, rodY + 0.004, zr + 0.01), v(-1.3, rodY - 0.002, zr), v(-1.0, rodY + 0.003, zr + 0.01), v(-0.7, rodY, zr), v(-0.42, rodY + 0.002, zr + 0.01), v(-0.18, rodY, zr)],
-  ], 46));
+  ], 46, { strands: 6, maxLen: 0.42, full: true }));
 
   // A garland strung between the cup hooks under the crown, sagging like the string lights.
   const hookY = ROOM.height - 0.215;
@@ -678,7 +678,8 @@ export function buildSetDressing(fx: FloatText): SetDressing {
     }
     return pts;
   };
-  group.add(realIvy([swag(win.x1 + 0.38, 0.62, 0.09), swag(0.62, 1.32, 0.09)], 30));
+  // Fewer, shorter tails: long single strands hanging off the crown read as strings, not ivy.
+  group.add(realIvy([swag(win.x1 + 0.38, 0.62, 0.09), swag(0.62, 1.32, 0.09)], 44, { strands: 3.5, maxLen: 0.2, full: true }));
 
   // Wall art: the oni poster taped beside the painting, two prints leaning on the low shelf.
   // Taped across the bay's moulding (front 2.4 cm proud of the wall, x 0.912..0.94) onto the fluted pilaster
@@ -780,6 +781,8 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   const m = mouse();
   m.position.set(0.36, deskY + 0.0032, 0.3); // on the 3 mm desk pad
   m.rotation.y = 0.1;
+  // A lower, narrower shell: the full-size gaming mouse dwarfed the 65% keyboard.
+  m.scale.set(0.8, 0.68, 0.84);
   group.add(m);
 
   const phones = headphonesOnStand();
@@ -969,8 +972,10 @@ export function placeCrtTopProps(group: Group): void {
   };
   const c = topOf(0);
   const helmet = vikingHelmet();
-  helmet.position.set(c.x + 0.04, c.y - 0.03, c.z); // the monitor top crowns down toward the back
-  helmet.rotation.y = 0.3;
+  // On the flat front shell, just behind the front edge: the camera sits below the monitor top, so on the
+  // sloping rear housing only the horns showed, floating. Turned three-quarters so one horn comes forward.
+  helmet.position.set(c.x + 0.06, c.y, heroSlot(0).z - 0.088);
+  helmet.rotation.y = 0.62;
   group.add(helmet);
   const r = topOf(2);
   const knight = knightFigure();

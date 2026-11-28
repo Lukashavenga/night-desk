@@ -1,5 +1,5 @@
 import {
-  CanvasTexture, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, DoubleSide, ExtrudeGeometry, Group, LatheGeometry, Mesh,
+  CanvasTexture, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Group, LatheGeometry, Mesh,
   MeshPhysicalMaterial, PlaneGeometry, RepeatWrapping, SRGBColorSpace, Shape, SphereGeometry, TorusGeometry, TubeGeometry,
   Vector2, Vector3, type BufferGeometry, type Material,
 } from 'three';
@@ -50,6 +50,43 @@ function vinyl(color: string, extra: Partial<ConstructorParameters<typeof MeshPh
   });
 }
 
+/** Hammered metal: overlapping soft dents (bump) with a few dark pits. */
+function hammerTexture(seed: number): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+  const r = rng(seed);
+  for (let i = 0; i < 420; i++) {
+    const x = r() * 256, y = r() * 256, rad = 5 + r() * 12;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, 'rgba(0,0,0,' + (0.18 + r() * 0.2).toFixed(3) + ')');
+    g.addColorStop(0.75, 'rgba(0,0,0,0.04)');
+    g.addColorStop(1, 'rgba(255,255,255,0.08)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  const t = new CanvasTexture(c);
+  t.wrapS = t.wrapT = RepeatWrapping;
+  return t;
+}
+
+/** Soft painted cheek blush (alpha in the texture). */
+function blushTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, 'rgba(232,110,96,0.55)');
+  g.addColorStop(1, 'rgba(232,110,96,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
+
 const hairBump = strandTexture(5, 22);
 const furBump = strandTexture(9, 14);
 furBump.repeat.set(3, 2);
@@ -59,7 +96,14 @@ const seamMat = vinyl('#c9946f', { roughness: 0.75 });
 const beardMat = vinyl('#c8642e', { bumpMap: hairBump, bumpScale: 2.5 });
 const steel = vinyl('#9ea3aa', { metalness: 0.55, roughness: 0.42 });
 const brass = vinyl('#c9953f', { metalness: 0.6, roughness: 0.4 });
-const hornMat = vinyl('#efe4cc');
+const hammer = hammerTexture(17);
+hammer.repeat.set(2, 2);
+// Dark hammered iron for the helmet (the axe and shield keep the brighter steel).
+const helmSteel = vinyl('#6d7279', { metalness: 0.72, roughness: 0.36, bumpMap: hammer, bumpScale: 1.6, clearcoat: 0.2 });
+// Horns: ivory at the root through amber to a dark tip, painted along the length (vertex colours).
+const hornMat = vinyl('#ffffff', { vertexColors: true, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.3 });
+// The beard mass gets painted roots and drybrushed highlights (vertex colours).
+const beardMassMat = vinyl('#ffffff', { vertexColors: true, bumpMap: hairBump, bumpScale: 2.5 });
 const tunic = vinyl('#3a5f7c');
 const trousers = vinyl('#5a4636');
 const leather = vinyl('#5a3820');
@@ -103,15 +147,26 @@ function hornGeometry(side: 1 | -1, s: number): TubeGeometry {
   const pos = geo.attributes.position;
   const p = new Vector3();
   const v = new Vector3();
+  const col = new Float32Array(pos.count * 3);
+  const ivory = [0.95, 0.89, 0.78], amber = [0.85, 0.62, 0.3], tip = [0.24, 0.15, 0.08];
   for (let i = 0; i <= segs; i++) {
-    curve.getPointAt(i / segs, p);
-    const taper = Math.max(0.03, 1 - Math.pow(i / segs, 1.3));
+    const t = i / segs;
+    curve.getPointAt(t, p);
+    // Growth ridges ringing the lower two thirds, fading toward the smooth tip.
+    const ridge = 1 + 0.07 * Math.sin(t * 46) * Math.max(0, 1 - t * 1.4);
+    const taper = Math.max(0.03, 1 - Math.pow(t, 1.3)) * ridge;
+    const a = Math.min(1, t / 0.62);
+    const b = Math.max(0, (t - 0.62) / 0.38);
+    const c = [0, 1, 2].map((q) => (b > 0 ? amber[q] + (tip[q] - amber[q]) * b ** 0.8 : ivory[q] + (amber[q] - ivory[q]) * a ** 1.6));
+    const groove = 0.92 + 0.08 * Math.sin(t * 46);
     for (let j = 0; j <= radial; j++) {
       const k = i * (radial + 1) + j;
       v.fromBufferAttribute(pos, k).sub(p).multiplyScalar(taper).add(p);
       pos.setXYZ(k, v.x, v.y, v.z);
+      col.set(c.map((x) => (x * groove) ** 2.2), k * 3); // sRGB paint to linear
     }
   }
+  geo.setAttribute('color', new Float32BufferAttribute(col, 3));
   geo.computeVertexNormals();
   return geo;
 }
@@ -295,21 +350,45 @@ export class Viking {
       brow.rotation.z = Math.PI / 2 + side * 0.18;
     }
     add(h, new SphereGeometry(0.42, 14, 10), skin, 0, -0.95, 2.85).scale.set(1, 0.85, 0.7); // button nose
+    // Painted catchlights (a big and a small dot) so the gloss-black eyes read alive, and cheek blush.
+    const glint = new MeshPhysicalMaterial({ color: '#fbf8f0', roughness: 0.3, emissive: '#fbf8f0', emissiveIntensity: 0.25 });
+    const blushMap = blushTexture();
+    for (const side of [-1, 1]) {
+      add(h, new SphereGeometry(0.14, 12, 8), glint, side * 1.38 - 0.2, -0.22, 2.93).scale.set(1, 1, 0.3);
+      add(h, new SphereGeometry(0.065, 10, 6), glint, side * 1.38 + 0.18, -0.62, 2.92).scale.set(1, 1, 0.3);
+      const blush = m(new PlaneGeometry(1.5 * s, 1.0 * s), new MeshPhysicalMaterial({
+        map: blushMap, transparent: true, depthWrite: false, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2,
+      }), side * 1.95 * s, -1.25 * s, 2.81 * s);
+      blush.castShadow = false;
+      h.add(blush);
+    }
 
     // Beard: one big sculpted mass over chin and chest, a moustache, and two braids.
-    const beard = new SphereGeometry(1, 36, 24);
+    const beard = new SphereGeometry(1, 48, 32);
     {
       const p = beard.attributes.position;
+      const beardCol = new Float32Array(p.count * 3);
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
         // Vertical locks: grooves around the front, slight point at the bottom.
-        const groove = 1 + 0.06 * Math.sin(Math.atan2(x, z) * 12 + y * 1.5) * (z > 0 ? 1 : 0);
+        const wave = Math.sin(Math.atan2(x, z) * 12 + y * 1.5);
+        const groove = 1 + 0.06 * wave * (z > 0 ? 1 : 0);
         const point = 1 + 0.18 * Math.max(0, -y) ** 3 * (1 - Math.abs(x));
         p.setXYZ(i, x * groove, y * point, z * groove);
+        // Paint: dark wash in the grooves and at the roots (top), drybrushed copper on the lock crests.
+        const k = Math.max(0, Math.min(1, 0.5 + 0.5 * wave * (z > 0 ? 1 : 0.3)));
+        const root = Math.max(0, y) * 0.35;
+        const base = [0.78, 0.39, 0.18], dark = [0.42, 0.17, 0.07], hi = [0.95, 0.58, 0.3];
+        const c = [0, 1, 2].map((q) => {
+          const v = k < 0.5 ? dark[q] + (base[q] - dark[q]) * (k * 2) : base[q] + (hi[q] - base[q]) * ((k - 0.5) * 2);
+          return (v * (1 - root)) ** 2.2; // sRGB paint to linear
+        });
+        beardCol.set(c, i * 3);
       }
+      beard.setAttribute('color', new Float32BufferAttribute(beardCol, 3));
       beard.computeVertexNormals();
     }
-    add(h, beard, beardMat, 0, -2.6, 2.25).scale.set(2.6, 1.32, 0.78);
+    add(h, beard, beardMassMat, 0, -2.6, 2.25).scale.set(2.6, 1.32, 0.78);
     for (const side of [-1, 1]) {
       const mo = add(h, new CapsuleGeometry(0.34, 1.35, 4, 12), beardMat, side * 0.82, -1.32, 2.98);
       mo.rotation.z = side * 1.2;
@@ -326,18 +405,24 @@ export class Viking {
     }
 
     // Helmet: a cap following the head, a riveted brow band, a crest strip, a nasal guard, horns.
-    add(h, slab(6.75, 6.35, 5.95, 2.05, 0.75, 9), steel, 0, 0.12, 0);
+    add(h, slab(6.75, 6.35, 5.95, 2.05, 0.75, 9), helmSteel, 0, 0.12, 0);
     add(h, slab(6.95, 6.35, 6.15, 2.12, 0.55, 1.15), brass, 0, 0.1, 0);
+    // Spangenhelm frame: a front-to-back strip and an ear-to-ear strip over the crown, riveted, with a boss.
     add(h, slab(6.82, 6.45, 6.05, 2.1, 1.2, 9, 0.32), brass, 0, 0.12, 0);
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
+    add(h, slab(6.05, 6.45, 6.82, 2.1, 1.2, 9, 0.32), brass, 0, 0.12, 0).rotation.y = Math.PI / 2;
+    for (const [rx, rz] of [[0, 3.08], [0, -3.08], [3.48, 0], [-3.48, 0]] as const) {
+      for (const y of [1.8, 2.5]) add(h, new SphereGeometry(0.16, 10, 8), steel, rx * (y > 2 ? 0.93 : 1), y, rz * (y > 2 ? 0.93 : 1));
+    }
+    add(h, new SphereGeometry(0.3, 14, 10), brass, 0, 3.32, 0).scale.set(1, 0.6, 1);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
       // Rivets around the band, pushed to the rounded-square outline.
       const cx = Math.sin(a), cz = Math.cos(a);
       const k = 1 / Math.max(Math.abs(cx) / 3.47, Math.abs(cz) / 3.07);
       const rx = cx * k, rz = cz * k;
       const rr = 0.92; // corner pull-in
       const corner = Math.min(1, Math.abs(Math.abs(cx) - Math.abs(cz)) * 2);
-      add(h, new SphereGeometry(0.13, 8, 6), steel, rx * (rr + (1 - rr) * corner), 0.95, rz * (rr + (1 - rr) * corner));
+      add(h, new SphereGeometry(0.16, 10, 8), steel, rx * (rr + (1 - rr) * corner), 0.85, rz * (rr + (1 - rr) * corner));
     }
     add(h, new RoundedBoxGeometry(0.42, 1.25, 0.22, 2, 0.1), brass, 0, 0.25, 3.05); // nasal
     for (const side of [-1, 1] as const) {

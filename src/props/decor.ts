@@ -14,6 +14,8 @@ import { mugWithSteam } from './coffeeMug';
 import { blob } from './contactShadows';
 import { neonKanaSign } from './neonKana';
 import { hazeSheet } from '../render/haze';
+import { buildCabling } from './cables';
+import { buildCrtRack } from '../scene/crtRack';
 import { agedBrass, mergeWood, oiledWood, woodify } from '../render/woodTex';
 import type { SkyState } from '../time/skyState';
 
@@ -607,10 +609,12 @@ export function buildDecor(opts: { particles: number }): Decor {
 
   group.add(books());
 
-  // The cats, framed under the desk lamp.
+  // The cats, framed.
   const cats = photoFrame(catsUrl, 0.12, 0.16);
-  cats.position.set(-1.0, deskY, 0.1);
-  cats.rotation.y = 0.35;
+  // Front right of the desk, turned to the room: on the left it hid behind the viking and the lucky cat.
+  cats.position.set(0.95, deskY, 0.37);
+  cats.rotation.y = -0.42;
+  cats.scale.setScalar(1.12);
   cats.name = 'photo_frame_cats';
   group.add(cats);
 
@@ -625,6 +629,12 @@ export function buildDecor(opts: { particles: number }): Decor {
 
   const motes = dust(260 * opts.particles);
   group.add(motes.points);
+
+  // Leads off the backs of the sets into a power strip with a glowing rocker.
+  const cabling = buildCabling();
+  group.add(cabling.group);
+  // The steel rack the top row of sets stands on.
+  group.add(buildCrtRack());
 
   // Atmosphere. A violet glow hangs in the air behind the CRT stack (the cove light and the tubes'
   // own spill scattering in the dust), warm sunset haze drifts in by the window, and a faint layer
@@ -647,6 +657,7 @@ export function buildDecor(opts: { particles: number }): Decor {
       lights.update(t, t < boostUntil ? 1 : 0);
       neon.update(t);
       kana.update(t);
+      cabling.update(t);
       cndl.update(t);
       const sunIn = Math.max(0, sky.sunDir.y > -0.02 ? sky.sunIntensity * (1 - sky.cloud * 0.8) : 0);
       motes.update(t, sunIn);

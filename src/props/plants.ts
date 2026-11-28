@@ -667,7 +667,11 @@ const IVY_PROFILES = () => [
  * depth, short shoots poking out, and many strands falling from them. Mostly-vertical vines
  * are hanging strands with side shoots. `leavesPerMeter` scales the overall density.
  */
-export function realIvy(curves: Vector3[][], leavesPerMeter = 55): Group {
+export function realIvy(
+  curves: Vector3[][], leavesPerMeter = 55,
+  /** strands: hanging strands per metre of garland; maxLen: longest strand (m); full: a third, outer leaf layer. */
+  opts: { strands?: number; maxLen?: number; full?: boolean } = {},
+): Group {
   const g = new Group();
   const r = rng(17);
   const density = leavesPerMeter / 60;
@@ -685,6 +689,8 @@ export function realIvy(curves: Vector3[][], leavesPerMeter = 55): Group {
       // The clump itself: two layers of leaves at different depths.
       ivyAlong(curve, { spacing: sp(0.02), size: 0.074, tipSize: 0.06, spread: 0.06, age0: 0, droop: 0.5 }, leaves, r);
       ivyAlong(curve, { spacing: sp(0.03), size: 0.064, tipSize: 0.05, spread: 0.1, age0: 0.1, droop: 0.9 }, leaves, r);
+      // A full, overgrown garland: an outer layer of big leaves so it reads as a mass, not a beaded line.
+      if (opts.full) ivyAlong(curve, { spacing: sp(0.022), size: 0.08, tipSize: 0.068, spread: 0.14, age0: 0.04, droop: 0.7 }, leaves, r);
       const nShoots = Math.round(len * 16 * density);
       for (let i = 0; i < nShoots; i++) {
         const c = shoot(curve.getPointAt(r()), 0.04 + r() * 0.1, r, zMin);
@@ -695,15 +701,15 @@ export function realIvy(curves: Vector3[][], leavesPerMeter = 55): Group {
       ivyAlong(curve, { spacing: sp(0.026), size: 0.07, tipSize: 0.036, spread: 0.02, age0: 0.1, droop: 1 }, leaves, r);
     }
     // Strands falling off this vine; longer ones are rarer, and the long ones branch.
-    const nStrands = Math.round(len * (garland ? 11 : 2.5) * density);
+    const nStrands = Math.round(len * (opts.strands ?? (garland ? 11 : 2.5)) * density);
     for (let i = 0; i < nStrands; i++) {
       const u = garland ? r() : 0.15 + r() * 0.6;
       const start = curve.getPointAt(u);
-      const L = 0.06 + Math.pow(r(), 1.7) * (garland ? 0.85 : 0.35);
+      const L = 0.06 + Math.pow(r(), 1.7) * (opts.maxLen ?? (garland ? 0.85 : 0.35));
       const lean = (r() - 0.5) * 0.6;
       const c = hangingStrand(start, L, lean, r, zMin);
       stems.push(taperTube(c, 0.0018, 0.0008, 28, 3));
-      ivyAlong(c, { spacing: sp(0.028), size: 0.066, tipSize: 0.03, spread: 0.008, age0: 0.25, droop: 1.1 }, leaves, r);
+      ivyAlong(c, { spacing: sp(opts.full ? 0.021 : 0.028), size: 0.068, tipSize: 0.032, spread: opts.full ? 0.02 : 0.008, age0: 0.25, droop: 1.1 }, leaves, r);
       if (L > 0.3) {
         const nb = 1 + Math.floor(r() * 2);
         for (let b = 0; b < nb; b++) {

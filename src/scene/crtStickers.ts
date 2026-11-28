@@ -50,6 +50,8 @@ interface Design {
   rect?: boolean;
   /** Fit for the side panels only (too big for a chin). */
   big?: boolean;
+  /** Embossed label tape (no die-cut margin). */
+  dymo?: boolean;
   draw(c: Ctx, W: number, H: number, b: number): void;
   img?: { url: string; fx: number; fy: number; shape: 'round' | 'rect' | 'caption'; caption?: string };
 }
@@ -508,6 +510,77 @@ const DESIGNS: Design[] = [
       silk(c, 'CREW', W / 2, H * 0.72, H * 0.18, '#ff7ad8');
     },
   },
+  // --- Dymo embossed label tape: glossy coloured tape, raised letters stress-whitened ---
+  ...([['AUX FEED 2', '#141418'], ['DO NOT TOUCH', '#b3221c'], ['CH-4 SYNC', '#1d3f8a'], ['LINE OUT', '#1e5a32']] as const).map(([label, tape]): Design => ({
+    w: 0.012 + label.length * 0.0034, h: 0.0095, rect: true, dymo: true, draw(c, W, H) {
+      // Tape cut with slightly rounded ends, no white margin.
+      rr(c, 0, H * 0.06, W, H * 0.88, H * 0.12);
+      c.fillStyle = tape;
+      c.fill();
+      c.clip();
+      // Embossing: a pale raised letter with a dark lower-right shadow, slightly uneven baseline.
+      c.font = `bold ${Math.round(H * 0.56)}px "Arial Black", "Segoe UI", Arial, sans-serif`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      const chars = [...label];
+      const step = (W * 0.86) / chars.length;
+      chars.forEach((ch, i) => {
+        const x = W * 0.07 + step * (i + 0.5);
+        const y = H * 0.52 + Math.sin(i * 2.1) * H * 0.025;
+        c.fillStyle = 'rgba(0,0,0,0.45)';
+        c.fillText(ch, x + H * 0.03, y + H * 0.04);
+        c.fillStyle = 'rgba(245,244,238,0.92)';
+        c.fillText(ch, x, y);
+      });
+      // Gloss band along the top of the tape.
+      const gl = c.createLinearGradient(0, 0, 0, H);
+      gl.addColorStop(0.05, 'rgba(255,255,255,0.22)');
+      gl.addColorStop(0.35, 'rgba(255,255,255,0)');
+      c.fillStyle = gl;
+      c.fillRect(0, 0, W, H);
+    },
+  })),
+  // --- Rating plate: brushed silver foil, model / mains / serial, a warning triangle ---
+  {
+    w: 0.052, h: 0.03, rect: true, paper: true, big: true, draw(c, W, H, b) {
+      rr(c, b * 0.3, b * 0.3, W - b * 0.6, H - b * 0.6, H * 0.06);
+      cut(c, b * 0.2, '#c9ccd2');
+      const g = c.createLinearGradient(0, 0, W, H);
+      g.addColorStop(0, '#d9dce2');
+      g.addColorStop(0.5, '#a9adb6');
+      g.addColorStop(1, '#cfd2d8');
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, H);
+      c.strokeStyle = 'rgba(255,255,255,0.25)';
+      c.lineWidth = 1;
+      for (let x = 0; x < W; x += 2) {
+        c.beginPath();
+        c.moveTo(x, 0);
+        c.lineTo(x + H * 0.2, H);
+        c.stroke();
+      }
+      c.strokeStyle = '#2a2a30';
+      c.lineWidth = Math.max(1, H * 0.02);
+      c.strokeRect(H * 0.08, H * 0.08, W - H * 0.16, H - H * 0.16);
+      const ink = '#1c1c22';
+      silk(c, 'MODEL CT-1402A', W * 0.42, H * 0.24, H * 0.12, ink, W * 0.62);
+      silk(c, '120V~ 60Hz  85W', W * 0.42, H * 0.44, H * 0.11, ink, W * 0.62);
+      silk(c, 'S/N 840731-N', W * 0.42, H * 0.62, H * 0.11, ink, W * 0.62);
+      silk(c, 'MADE IN JAPAN', W * 0.42, H * 0.8, H * 0.09, ink, W * 0.62);
+      // Warning triangle.
+      c.fillStyle = '#e8c21a';
+      c.beginPath();
+      c.moveTo(W * 0.86, H * 0.22);
+      c.lineTo(W * 0.96, H * 0.58);
+      c.lineTo(W * 0.76, H * 0.58);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = ink;
+      c.stroke();
+      text(c, '!', W * 0.86, H * 0.45, H * 0.24, ink);
+      silk(c, 'HV', W * 0.86, H * 0.74, H * 0.1, '#b3221c');
+    },
+  },
 ];
 
 interface Placed { u0: number; v0: number; u1: number; v1: number }
@@ -533,6 +606,39 @@ function wear(c: Ctx, r: Ctx, W: number, H: number, rnd: Rand, d: Design, b: num
       ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
       ctx.stroke();
     }
+  }
+  c.restore();
+  // Grime: dust and finger-dirt collect toward the edges, specks of dust, the odd grubby smudge.
+  c.save();
+  c.globalCompositeOperation = 'source-atop';
+  const vg = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.2, W / 2, H / 2, Math.max(W, H) * 0.62);
+  vg.addColorStop(0, 'rgba(60,44,26,0)');
+  vg.addColorStop(1, `rgba(60,44,26,${0.22 + rnd() * 0.2})`);
+  c.fillStyle = vg;
+  c.fillRect(0, 0, W, H);
+  // Grime settles along the bottom edge (stuck on a vertical case, dust slides down onto the lip).
+  const bg = c.createLinearGradient(0, H * 0.7, 0, H);
+  bg.addColorStop(0, 'rgba(50,36,20,0)');
+  bg.addColorStop(1, 'rgba(50,36,20,0.28)');
+  c.fillStyle = bg;
+  c.fillRect(0, 0, W, H);
+  const specks = Math.round((W * H) / 220);
+  for (let i = 0; i < specks; i++) {
+    c.fillStyle = rnd() < 0.6 ? `rgba(70,52,32,${0.15 + rnd() * 0.25})` : `rgba(220,210,190,${0.1 + rnd() * 0.2})`;
+    const sz = 0.6 + rnd() * 1.4;
+    c.fillRect(rnd() * W, rnd() * H, sz, sz);
+  }
+  if (rnd() < 0.45) {
+    const x = rnd() * W;
+    const y = rnd() * H;
+    const rad = Math.min(W, H) * (0.25 + rnd() * 0.3);
+    const sm = c.createRadialGradient(x, y, 0, x, y, rad);
+    sm.addColorStop(0, 'rgba(80,60,40,0.22)');
+    sm.addColorStop(1, 'rgba(80,60,40,0)');
+    c.fillStyle = sm;
+    c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    r.fillStyle = 'rgba(255,255,255,0.18)';
+    r.fillRect(x - rad * 0.6, y - rad * 0.6, rad * 1.2, rad * 1.2);
   }
   c.restore();
   // A peeling corner: the sticker lifts off and folds back, showing its pale back.
@@ -699,6 +805,8 @@ export interface StickerFace {
   scale: [number, number];
   /** Allow the big portrait stickers here. */
   big?: boolean;
+  /** Place this many Dymo labels first (hand-labelled controls). */
+  dymo?: number;
 }
 
 const _m = new Matrix4();
@@ -716,7 +824,8 @@ export function stickerBomb(faces: StickerFace[], seed: number): Mesh | undefine
     const placed: { rect: FaceRect; layer: number }[] = [];
     const [A0, A1, B0, B1] = f.area;
     for (let tries = 0; tries < 400 && placed.length < f.count; tries++) {
-      const pool = DESIGNS.map((_, i) => i).filter((i) => !used.has(i) && (f.big || !DESIGNS[i].big));
+      const wantDymo = placed.length < (f.dymo ?? 0) && tries < 200;
+      const pool = DESIGNS.map((_, i) => i).filter((i) => !used.has(i) && (f.big || !DESIGNS[i].big) && (!wantDymo || DESIGNS[i].dymo));
       if (!pool.length) used.clear();
       // Prefer designs the wall hasn't used much yet, so the same sticker rarely shows up twice in view.
       const weights = pool.map((i) => 1 / (1 + 4 * wallUses[i] * wallUses[i]));
@@ -730,10 +839,10 @@ export function stickerBomb(faces: StickerFace[], seed: number): Mesh | undefine
         }
       }
       const d = DESIGNS[di];
-      const s = f.scale[0] + rnd() * (f.scale[1] - f.scale[0]);
+      const s = DESIGNS[di].dymo ? 1 : f.scale[0] + rnd() * (f.scale[1] - f.scale[0]);
       const w = d.w * s;
       const h = d.h * s;
-      const rot = (rnd() - 0.5) * 0.55;
+      const rot = (rnd() - 0.5) * (DESIGNS[di].dymo ? 0.12 : 0.55);
       const ex = (Math.abs(Math.cos(rot)) * w + Math.abs(Math.sin(rot)) * h) / 2;
       const ey = (Math.abs(Math.sin(rot)) * w + Math.abs(Math.cos(rot)) * h) / 2;
       if (A1 - A0 < 2 * ex || B1 - B0 < 2 * ey) continue;

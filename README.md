@@ -15,12 +15,12 @@ First time running shots: `npx playwright install chromium`.
 
 - `src/data/` — `ProjectAdapter` interface (`getProjects`, `subscribe`) and the mock adapter. The Project Board adapter (claude db capability) goes next to it and is chosen in `createAdapter`.
 - `src/scene/` — room blockout, CRT builder (each tube face is a mesh named `screen_<projectId>`), slot layout (7 hero slots, overflow shelf, archive shelf).
-  `crtStickers.ts` sticker-bombs the sets from one shared atlas (die-cut vinyl and paper stickers, anime portraits cut from the wall art, katakana, hazard tape, peeling corners), avoiding bezels, knobs, plates and LEDs; `crtAddons.ts` adds the whip antenna, rabbit ears and the TV's backlit VU meter.
+  `crtStickers.ts` sticker-bombs the sets from one shared atlas (die-cut vinyl and paper stickers, anime portraits cut from the wall art, katakana, hazard tape, peeling corners), avoiding bezels, knobs, plates and LEDs; `crtAddons.ts` adds the whip antenna, rabbit ears and the TV's backlit VU meter; `crtGreebles.ts` the used-future control hardware (button banks with blinking lamps, toggle banks under a flip guard, lamp rows, seven-segment readouts, key switches, screws); `crtRack.ts` the stencilled steel rack the top row stands on.
 - `src/screens/` — per-CRT `CanvasTexture` drawing (active / needs you / waiting / idle / archived) and the CRT shader (barrel curve, scanlines, grille, pulse, HDR glow).
 - `src/render/` — hero camera with slow drift, post chain (AO → bloom → ACES → vignette + grain), quality tiers, atmosphere (`haze.ts`: drifting haze sheets and the lamp's visible beam) and `katakana.ts` (stroke data shared by the neon sign and stickers, no CJK font needed).
 - `src/time/` — scene clock (real Amsterdam time) and sky state from suncalc (sun/moon position, palette, city lights).
 - `src/world/` — outside the window: sky dome (clouds, stars, moon phase), procedural canal houses, bridge, boats, and a river with planar reflections. The window faces west, so real sunsets happen in it.
-- `src/props/` — clickable D20 and viking bobblehead, live weather cube (Open-Meteo), keyboard, mug steam, fairy lights, the magenta neon tube and the cyan ナイト neon sign hung in the window (`neonKana.ts`), books, plant, dust motes.
+- `src/props/` — clickable D20 and viking bobblehead, live weather cube (Open-Meteo), keyboard, mug steam, fairy lights, the magenta neon tube and the cyan ナイト neon sign hung in the window (`neonKana.ts`), the cabling and lit power strip (`cables.ts`), books, plant, dust motes.
 
 ## Dev URL params
 

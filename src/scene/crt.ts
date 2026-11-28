@@ -1,6 +1,6 @@
 import {
   AdditiveBlending, BoxGeometry, CanvasTexture, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial,
-  MeshPhysicalMaterial, MeshStandardMaterial, NoColorSpace, PlaneGeometry, SRGBColorSpace, Shape, TorusGeometry, Vector2,
+  Matrix4, MeshPhysicalMaterial, MeshStandardMaterial, NoColorSpace, PlaneGeometry, SRGBColorSpace, Shape, TorusGeometry, Vector2,
   Vector3, type BufferGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -9,6 +9,7 @@ import { palette } from './palette';
 import { crtInternals, grapeCase, translucentCaseMesh } from './crtInternals';
 import { stickerBomb, type FaceRect, type StickerFace } from './crtStickers';
 import { rabbitEars, vuMeter, whipAntenna } from './crtAddons';
+import { buttonBank, keySwitch, lampRow, ledDigits, screws, toggleBank, type Greeble } from './crtGreebles';
 
 const BASE: Record<CrtVariant, { color: string; rough: number; coat: number }> = {
   beige: { color: palette.crtBeige, rough: 0.5, coat: 0.12 },
@@ -581,6 +582,75 @@ function heightToNormal(src: Ctx, strength: number): CanvasTexture {
   return t;
 }
 
+/** A moulding seam: a fine groove in the height map with grime packed into it. */
+function seamLine(p: Painter, x0: number, y0: number, x1: number, y1: number): void {
+  const { a, h, r, look } = p;
+  h.strokeStyle = 'rgba(0,0,0,0.75)';
+  h.lineWidth = 0.0011;
+  h.beginPath();
+  h.moveTo(x0, y0);
+  h.lineTo(x1, y1);
+  h.stroke();
+  a.globalCompositeOperation = 'multiply';
+  for (const [w, al] of [[0.0026, 0.22], [0.0011, 0.5]] as const) {
+    a.strokeStyle = look.dark ? `rgba(18,14,10,${al})` : `rgba(88,66,40,${al})`;
+    a.lineWidth = w;
+    a.beginPath();
+    a.moveTo(x0, y0);
+    a.lineTo(x1, y1);
+    a.stroke();
+  }
+  a.globalCompositeOperation = 'source-over';
+  r.strokeStyle = 'rgba(255,255,255,0.35)';
+  r.lineWidth = 0.002;
+  r.beginPath();
+  r.moveTo(x0, y0);
+  r.lineTo(x1, y1);
+  r.stroke();
+}
+
+/** Printed service warning on a rear housing side, in pixel space, rubbed half away in places. */
+function cautionBlock(p: Painter, rect: Rect, rot: boolean): void {
+  const { a, rnd, look, base } = p;
+  const k = ATLAS / 1024;
+  const pw = (rect.w - 2 * PAD) * k;
+  const ph = (rect.h - 2 * PAD) * k;
+  const cx = (rect.x + PAD) * k + pw * 0.5;
+  const cy = (rect.y + PAD) * k + ph * 0.42;
+  const bw = pw * 0.7;
+  const bh = bw * 0.46;
+  a.save();
+  a.translate(cx, cy);
+  // Each box face's u runs to the viewer's right seen from outside, so neither side needs mirroring.
+  if (rot) a.translate(0, ph * 0.04);
+  const ink = look.dark ? 'rgba(205,200,190,0.62)' : 'rgba(40,32,24,0.7)';
+  a.strokeStyle = ink;
+  a.lineWidth = Math.max(1, bw * 0.012);
+  a.strokeRect(-bw / 2, -bh / 2, bw, bh);
+  a.fillStyle = ink;
+  a.textAlign = 'center';
+  a.textBaseline = 'middle';
+  const lines: [string, number][] = [['CAUTION', 0.2], ['RISK OF ELECTRIC SHOCK', 0.1], ['DO NOT OPEN', 0.1], ['NO USER-SERVICEABLE', 0.085], ['PARTS INSIDE', 0.085]];
+  let y = -bh / 2 + bh * 0.16;
+  for (const [txt, sz] of lines) {
+    a.font = `bold ${Math.max(4, Math.round(bh * sz * 1.25))}px "Segoe UI", Arial, sans-serif`;
+    a.fillText(txt, 0, y, bw * 0.92);
+    y += bh * (sz + 0.07);
+  }
+  a.restore();
+  // Rubbed away where hands and cloths have worked at it.
+  for (let i = 0; i < 18; i++) {
+    const rx = cx + (rnd() - 0.5) * bw;
+    const ry = cy + (rnd() - 0.5) * bh;
+    blot(a, rx, ry, (2 + rnd() * 6) * k, base.startsWith('#') ? hexA(base, 0.55) : 'rgba(128,128,128,0.4)');
+  }
+}
+
+function hexA(hex: string, alpha: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+
 /** Paints the per-tube atlas and returns the maps. */
 function paintCaseWear(variant: CrtVariant, seed: number, front: FrontInfo, side: SideInfo): { map: CanvasTexture; roughnessMap: CanvasTexture; normalMap: CanvasTexture } {
   const look = LOOK[variant];
@@ -636,6 +706,11 @@ function paintCaseWear(variant: CrtVariant, seed: number, front: FrontInfo, side
   // --- Front face ---------------------------------------------------------------------------
   onFace(p, AT.front, caseW, caseH, () => {
     weatherFace(p, caseW, caseH, { exposure: 0.75, drips: true });
+    // Used-future grime: dirt packed into the lower corners and along the foot, where nobody wipes.
+    const dirt = look.dark ? 'rgba(14,11,8,0.42)' : 'rgba(84,62,36,0.42)';
+    blot(a, 0, caseH, 0.06, dirt, 'multiply');
+    blot(a, caseW, caseH, 0.06, dirt, 'multiply');
+    edgeBand(a, caseW, caseH, 'bottom', 0.018, look.dark ? 'rgba(20,16,12,0.5)' : 'rgba(96,72,44,0.45)');
     // Grime in the recess seam around the bezel.
     const bz = front.bezel;
     a.globalCompositeOperation = 'multiply';
@@ -688,6 +763,10 @@ function paintCaseWear(variant: CrtVariant, seed: number, front: FrontInfo, side
   for (const [rect, frontLeft] of [[AT.shellR, true], [AT.shellL, false]] as const) {
     onFace(p, rect, shellD, caseH, () => {
       weatherFace(p, shellD, caseH, { seam: frontLeft ? 'right' : 'left', exposure: 0.6, drips: true });
+      // Moulding seam where the front shell meets the back half, and a grubby lower edge.
+      const sz = frontLeft ? shellD * 0.62 : shellD * 0.38;
+      seamLine(p, sz, 0.004, sz, caseH - 0.004);
+      edgeBand(a, shellD, caseH, 'bottom', 0.02, look.dark ? 'rgba(20,16,12,0.45)' : 'rgba(96,72,44,0.4)');
       scuffs(p, shellD, caseH, 1 + Math.floor(rnd() * 2));
       scratches(p, shellD, caseH, 1 + Math.floor(rnd() * 3));
       edgeChips(p, shellD, caseH, 2 + Math.floor(rnd() * 3));
@@ -716,6 +795,8 @@ function paintCaseWear(variant: CrtVariant, seed: number, front: FrontInfo, side
       scuffs(p, housD, housH, 1);
     });
   }
+  cautionBlock(p, AT.housR, false);
+  cautionBlock(p, AT.housL, true);
   onFace(p, AT.housTop, housW, housD, () => {
     weatherFace(p, housW, housD, { top: true, seam: 'bottom', exposure: 1.1 });
     for (const v of side.topVents) ventGrime(p, housW / 2, housD - v.d, v.w, 0.006, false);
@@ -1251,7 +1332,17 @@ export function buildCrt(
   const touches: { x: number; y: number; r: number }[] = [];
   /** Front details stickers must keep clear of (grilles, slots, trim), in front-face metres. */
   const frontBlocks: FaceRect[] = [];
-  let animate: ((t: number) => void) | undefined;
+  const updates: ((t: number) => void)[] = [];
+  /** Bolts a greeble onto the front at (x, y) and keeps stickers clear of it. */
+  const mount = (gb: Greeble | Group, x: number, y: number, w?: number, h?: number) => {
+    const grp = 'group' in gb ? gb.group : gb;
+    grp.position.set(x, y, 0.0006);
+    g.add(grp);
+    if ('update' in gb) updates.push(gb.update);
+    const hw = (w ?? ('w' in gb ? gb.w : 0.014)) / 2 + 0.003;
+    const hh = (h ?? ('h' in gb ? gb.h : 0.014)) / 2 + 0.003;
+    frontBlocks.push([x - hw, x + hw, y - hh, y + hh]);
+  };
   let sideVents: SideInfo['sideVents'];
   const knob = (x: number, y: number, rad: number) => {
     touches.push({ x, y, r: rad });
@@ -1277,7 +1368,7 @@ export function buildCrt(
       const vy = chin + vh / 2 + 0.012;
       vu.group.position.set(px, vy, 0.0025);
       g.add(vu.group);
-      animate = vu.update;
+      updates.push(vu.update);
       frontBlocks.push([px - vw / 2 - 0.006, px + vw / 2 + 0.006, vy - vh / 2 - 0.008, vy + vh / 2 + 0.006]);
       knob(px, chin + sh * 0.95, panelW * 0.22);
       knob(px, chin + sh * 0.95 - panelW * 0.55, panelW * 0.17);
@@ -1289,6 +1380,13 @@ export function buildCrt(
         g.add(b);
       }
       plate.position.set(sx, chin * 0.5, 0.0026);
+      // Toggle bank on the chin, left of the name plate.
+      {
+        const tb = toggleBank(['AFC', 'MONO', 'LOCK'], seed, 0.015);
+        const x1 = sx - sw * 0.2 - 0.006;
+        const x0 = -caseW / 2 + r + 0.008;
+        if (x1 - x0 > tb.w) mount(tb, (x0 + x1) / 2, chin * 0.48);
+      }
       powerLed.position.set(px + panelW * 0.3, chin * 0.5 + 0.0045, 0.0015);
       hddLed.position.set(px + panelW * 0.3, chin * 0.5 - 0.0045, 0.0015);
       break;
@@ -1318,6 +1416,15 @@ export function buildCrt(
       plate.scale.setScalar(0.7);
       powerLed.position.set(sw * 0.46, chin * 0.6, 0.0015);
       hddLed.position.set(sw * 0.46, chin * 0.4, 0.0015);
+      // Lamp row between the grille and the dials, key switch left of the grille.
+      {
+        const lr = lampRow(['ON', 'RF', 'BAT'], seed, 0.0105);
+        const x1 = sw * 0.22 - chin * 0.14 - 0.004;
+        if (x1 - 0.003 > lr.w) mount(lr, (0.003 + x1) / 2, chin * 0.52);
+        const kx0 = -caseW / 2 + r + 0.006;
+        const kx1 = -sw * 0.44 - 0.004;
+        if (kx1 - kx0 > 0.015) mount(keySwitch(0.005), (kx0 + kx1) / 2, chin * 0.5, 0.016, 0.022);
+      }
       break;
     }
     case 'terminal': {
@@ -1333,6 +1440,16 @@ export function buildCrt(
       plate.scale.setScalar(0.72);
       powerLed.position.set(sw * 0.44, chin * 0.72, 0.0015);
       hddLed.position.set(sw * 0.36, chin * 0.72, 0.0015);
+      // Status lamps across the upper chin, a key switch left of the plate.
+      {
+        const lr = lampRow(['PWR', 'SYNC', 'HV', 'TX', 'RX', 'ERR'], seed, 0.0095);
+        const bezelBottom = chin - (sh * 0.07) - 0.006;
+        const y = Math.min(bezelBottom - lr.h / 2 - 0.002, chin * 0.74);
+        mount(lr, -sw * 0.12, y);
+        const kx0 = -caseW / 2 + r + 0.008;
+        const kx1 = -sw * 0.24 - sw * 0.2 * 0.72 - 0.006;
+        if (kx1 - kx0 > 0.016) mount(keySwitch(0.0055), (kx0 + kx1) / 2, chin * 0.42, 0.018, 0.024);
+      }
       sideVents = { y: Array.from({ length: 8 }, (_, i) => caseH * 0.3 + i * caseH * 0.06), z0: shellD * 0.2, z1: shellD * 0.8 };
       for (const side of [-1, 1]) for (let i = 0; i < 8; i++) {
         const v = new Mesh(new BoxGeometry(0.002, 0.005, shellD * 0.6), ventMat);
@@ -1358,10 +1475,25 @@ export function buildCrt(
       powerLed.position.set(sw * 0.17, chin * 0.45, 0.0015);
       hddLed.position.set(sw * 0.2, chin * 0.45, 0.0015);
       touches.push({ x: sw * 0.17, y: chin * 0.45, r: 0.006 });
+      // Channel readout between the left speaker slot and the plate.
+      {
+        const room = sw * 0.15 - 0.004;
+        const dh = Math.min(0.014, (room - 0.0044) / 2.08);
+        const digits = ledDigits(seed === 2 ? '07' : String(seed).padStart(2, '0'), dh, variant === 'violet' ? 'amber' : 'red');
+        mount(digits, -sw * 0.205, chin * 0.45);
+      }
       break;
     }
     default: {
       plate.position.set(-sw * 0.06, chin * 0.46, 0.0026);
+      // Push-button bank on the chin, left of the plate.
+      {
+        const big = sw > 0.35;
+        const bb = buttonBank(big ? ['PWR', 'H.HLD', 'V.HLD', 'DEGS', 'AUX'] : ['PWR', 'H.HLD', 'V.HLD', 'DEGS'], seed, Math.min(big ? 0.013 : 0.011, (chin * 0.62) / 2.6));
+        const x0 = -caseW / 2 + r + 0.008;
+        const x1 = -sw * 0.26 - 0.006;
+        if (x1 - x0 > bb.w) mount(bb, (x0 + x1) / 2, chin * 0.46);
+      }
       knob(sw * 0.28, chin * 0.46, chin * 0.11);
       knob(sw * 0.36, chin * 0.46, chin * 0.11);
       powerLed.position.set(sw * 0.45, chin * 0.56, 0.0015);
@@ -1376,6 +1508,25 @@ export function buildCrt(
   }
   plate.receiveShadow = true;
   g.add(plate, powerLed, hddLed);
+
+  // Phillips screws: the four front corners and two at the back edge of each shell side.
+  const screwAt: Matrix4[] = [];
+  const sideScrews: FaceRect[] = [];
+  {
+    const inset = Math.max(r, 0.008) + 0.007;
+    for (const x of [-1, 1]) for (const y of [inset, caseH - inset]) {
+      screwAt.push(new Matrix4().makeTranslation(x * (caseW / 2 - inset), y, 0));
+      frontBlocks.push([x * (caseW / 2 - inset) - 0.005, x * (caseW / 2 - inset) + 0.005, y - 0.005, y + 0.005]);
+    }
+    const a = shellD - Math.max(r, 0.008) - 0.006;
+    for (const sgn of [-1, 1]) for (const y of [caseH * 0.22, caseH * 0.78]) {
+      const n = new Vector3(sgn, 0, 0);
+      const u = new Vector3(0, 0, -sgn);
+      screwAt.push(new Matrix4().makeBasis(u, new Vector3(0, 1, 0), n).setPosition(sgn * caseW / 2, y, -a));
+      sideScrews.push([a - 0.006, a + 0.006, y - 0.006, y + 0.006], [shellD - a - 0.006, shellD - a + 0.006, y - 0.006, y + 0.006]);
+    }
+  }
+  g.add(screws(screwAt));
 
   // Brand badge above the tube.
   const badge = new Mesh(new PlaneGeometry(sw * 0.28, sw * 0.052), badgeMaterial(model, light));
@@ -1404,7 +1555,7 @@ export function buildCrt(
       ...stickers.map((_, i) => box(sx + sw * 0.28 - i * 0.07, chin + sh + top * 0.5, Math.min(0.075, sw * 0.28) / 2 + 0.002, Math.min(0.028, sw * 0.105) / 2 + 0.002)),
     ];
     const inset = r + 0.004;
-    const sideBlocked: FaceRect[] = [];
+    const sideBlocked: FaceRect[] = [...sideScrews];
     if (sideVents) sideBlocked.push([sideVents.z0 - 0.004, sideVents.z1 + 0.004, Math.min(...sideVents.y) - 0.006, Math.max(...sideVents.y) + 0.006]);
     if (model === 'portable') sideBlocked.push([shellD * 0.5 - 0.016, shellD, caseH - 0.09, caseH]);
     const rnd = mulberry(seed * 53 + 5);
@@ -1426,7 +1577,7 @@ export function buildCrt(
         // Lifted clear of the speaker grilles (1.5 mm proud): stickers may go over them.
         origin: new Vector3(0, 0, 0.0013), u: new Vector3(1, 0, 0), v: new Vector3(0, 1, 0), n: new Vector3(0, 0, 1),
         area: [-caseW / 2 + inset, caseW / 2 - inset, inset, caseH - inset],
-        blocked, count: 4 + Math.floor(rnd() * 3), scale: [0.75, 1.15],
+        blocked, count: 4 + Math.floor(rnd() * 3), scale: [0.75, 1.15], dymo: 1,
       },
       side(inner as 1 | -1, 4 + Math.floor(rnd() * 2)),
       side(-inner as 1 | -1, 2),
@@ -1486,5 +1637,8 @@ export function buildCrt(
     g.add(e);
   }
 
-  return { group: g, screen, glass, sticky, plate, powerLed, hddLed, caseHeight: caseH, caseDepth: depth, update: animate };
+  return {
+    group: g, screen, glass, sticky, plate, powerLed, hddLed, caseHeight: caseH, caseDepth: depth,
+    update: updates.length ? (t: number) => { for (const f of updates) f(t); } : undefined,
+  };
 }

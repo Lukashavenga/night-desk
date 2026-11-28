@@ -182,11 +182,13 @@ function coffeeTextures(): { map: CanvasTexture; surf: CanvasTexture; bump: Canv
 
   // --- Colour. Body: near-black espresso with a warm red-brown lift towards the crema.
   let g = m.createRadialGradient(C, C, 0, C, C, C);
-  g.addColorStop(0, '#0f0603');
-  g.addColorStop(0.45, '#160904');
-  g.addColorStop(0.68, '#241106');
-  g.addColorStop(0.76, '#3a1c0b');
-  g.addColorStop(1, '#4a250e');
+  // Lifted from near-black: in this dim, violet-lit room a near-black surface only showed the blue
+  // reflections, so the body is a deep roasted brown that still reads as coffee.
+  g.addColorStop(0, '#2b1206');
+  g.addColorStop(0.45, '#331709');
+  g.addColorStop(0.68, '#43200c');
+  g.addColorStop(0.76, '#582c12');
+  g.addColorStop(1, '#6a3716');
   m.fillStyle = g;
   m.fillRect(0, 0, S, S);
   // Crema: everything outside the wobbly edge, hazel getting paler and finer towards the wall.
@@ -540,9 +542,11 @@ export function mugWithSteam(particles: number): { group: Group; update(t: numbe
   for (let i = 0; i < cpos.count; i++) cuv.setXY(i, 0.5 + cpos.getX(i) / (2 * wallR + 0.0006), 0.5 + cpos.getZ(i) / (2 * wallR + 0.0006));
   const ct = coffeeTextures();
   const coffee = new Mesh(cg, new MeshPhysicalMaterial({
-    map: ct.map, roughness: 1, roughnessMap: ct.surf, clearcoat: 0.3, clearcoatMap: ct.surf, clearcoatRoughness: 0.16,
+    map: ct.map, roughness: 1, roughnessMap: ct.surf, clearcoat: 0.18, clearcoatMap: ct.surf, clearcoatRoughness: 0.2,
+    // The room's env map is violet and teal; a coffee surface takes it on as a cold blue sheen, so keep it faint.
+    envMapIntensity: 0.28,
     // Kept satin rather than mirror: at the hero's grazing angle a mirror finish reflected the teal CRTs as water.
-    bumpMap: ct.bump, bumpScale: 0.6, ior: 1.34, specularIntensity: 0.55, specularColor: new Color('#ffd9b0'), side: DoubleSide,
+    bumpMap: ct.bump, bumpScale: 0.6, ior: 1.34, specularIntensity: 0.42, specularColor: new Color('#ffcf9a'), side: DoubleSide,
   }));
   coffee.receiveShadow = true;
   g.add(coffee);
