@@ -25,7 +25,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # Not `npm ci`: a lockfile written on Windows omits some Linux-only optional deps of the bundler's
+      # native bindings (npm/cli#4828), which `npm ci` rejects. `npm install` resolves them on the runner.
+      - run: npm install --no-audit --no-fund
       - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
