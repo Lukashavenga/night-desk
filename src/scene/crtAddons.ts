@@ -153,7 +153,7 @@ export function vuMeter(w = 0.07, h = 0.048): { group: Group; update(t: number):
   tex.colorSpace = SRGBColorSpace;
   const face = new Mesh(
     new PlaneGeometry(w, h),
-    new MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new Color('#ffb060'), emissiveIntensity: 0.9, roughness: 0.7 }),
+    new MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new Color('#ffb060'), emissiveIntensity: 0.3, roughness: 0.85, color: '#b8b0a0' }),
   );
   g.add(face);
   // Needle: pivots at the bottom centre of the face (its hub is hidden under the bezel lip).

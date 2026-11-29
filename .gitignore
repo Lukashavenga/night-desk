@@ -13,3 +13,16 @@ screenshots/review/
 .env
 .env.*
 !.env.example
+
+# Private artwork overrides (src/localAssets.ts)
+/assets/local/
+
+# Project hooks, planning notes and working captures: this machine only
+/scripts/boardBridge.mjs
+/scripts/boardBridge.d.mts
+/scripts/board-pull.mjs
+/scripts/board-test.mjs
+/src/data/bridgeStore.ts
+/docs/*.md
+/reference/
+/screenshots/

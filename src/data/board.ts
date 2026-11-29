@@ -5,6 +5,7 @@
  * memory (persisted to localStorage for local dev). A real store will wrap
  * `window.claude.use('db')` with the same shape.
  */
+import { sampleState } from './demo';
 import type { Project, ProjectAdapter } from './types';
 
 export type Area = 'life' | 'code' | 'community' | 'work';
@@ -73,6 +74,8 @@ export interface BoardStore {
   saveNote(n: Omit<BoardNote, 'id'>, id?: string): Promise<void>;
   deleteNote(id: string): Promise<void>;
   setInbox(items: InboxItem[]): Promise<void>;
+  /** Only the demo store can be reset. */
+  reset?(): Promise<void>;
 }
 
 export function attentionOf(p: BoardProject): AttentionKey {
@@ -90,88 +93,10 @@ export const okUrl = (u: string | undefined) => /^https:\/\/\S+$/i.test(u ?? '')
 // ---------------------------------------------------------------------------
 // Mock store
 
-const iso = (minsAgo: number) => new Date(Date.now() - minsAgo * 60_000).toISOString();
+export { sampleState };
 
-export function sampleState(many: boolean): BoardState {
-  const P = (p: Partial<BoardProject> & { id: string; name: string; category: Area }): BoardProject => ({
-    status: 'now', attention: '', lastStopped: '', nextAction: '', waitingOn: '', notes: '', claudeUrl: 'https://claude.ai/code',
-    repoUrl: `https://github.com/example/${p.id}`, color: '', updatedBy: 'you', ...p,
-  });
-  const commits = (msgs: [string, number][]): GithubCommit[] => msgs.map(([m, ago], i) => ({ sha: Math.random().toString(16).slice(2, 9) + i, message: m, date: iso(ago), url: 'https://github.com/' }));
-  const issues = (titles: string[]): GithubIssue[] => titles.map((t, i) => ({ number: 40 + i * 3, title: t, url: 'https://github.com/', labels: i % 2 ? ['bug'] : ['feature'] }));
-  const projects: BoardProject[] = [
-    P({ id: 'starfall-tactics', name: 'Starfall Tactics', category: 'code', color: 'teal', order: 10, updatedAt: iso(18), attention: 'fine',
-      lastStopped: 'Fjord level loads; streaming chunks pop in at the far shore.', nextAction: 'Hook up the fjord level streaming',
-      github: { openIssues: issues(['Chunk pop-in at far shore', 'Longship buoyancy jitters', 'Add save slots']), commits: commits([['longship buoyancy tweaks', 20], ['fjord terrain LODs', 300]]), openPRs: 2, fetchedAt: iso(30) } }),
-    P({ id: 'tidepool', name: 'Tidepool', category: 'code', color: 'green', order: 20, updatedAt: iso(9), attention: 'fine',
-      lastStopped: 'v0.8.4 built, tests green, staging deploy queued.', nextAction: 'Deploy v0.8.4 to staging',
-      github: { openIssues: issues(['CSV import drops currency']), commits: commits([['build v0.8.4, tests passed', 11]]), openPRs: 1, fetchedAt: iso(30) } }),
-    P({ id: 'guild-hall', name: 'Guild Hall', category: 'community', color: 'red', order: 30, updatedAt: iso(95), attention: 'you',
-      lastStopped: 'Roster draft in the sheet; two tanks unconfirmed.', nextAction: 'Awaiting orders: confirm the raid roster for Friday',
-      github: { openIssues: issues(['Roster import from sheet', 'Discord ping times wrong']), commits: commits([['draft roster import', 100]]), openPRs: 3, fetchedAt: iso(30) } }),
-    P({ id: 'lantern-press', name: 'Lantern Press', category: 'work', color: 'yellow', order: 40, updatedAt: iso(60 * 26),
-      lastStopped: 'Pricing table refactor pushed for review.', nextAction: 'Merge pricing changes after review', waitingOn: 'Juno',
-      github: { openIssues: [], commits: commits([['price table refactor', 60 * 27]]), openPRs: 1, fetchedAt: iso(30) } }),
-    P({ id: 'atlas-of-ember', name: 'Atlas of Ember', category: 'life', color: 'orange', order: 50, updatedAt: iso(60 * 24 * 16), attention: 'fine',
-      lastStopped: 'Chapter 2 maps done; chapter 3 outline half written.', nextAction: 'Write the chapter 3 encounter tables', status: 'parked', repoUrl: '' }),
-    P({ id: 'greenhouse-os', name: 'Greenhouse OS', category: 'life', color: 'blue', order: 60, updatedAt: iso(60 * 24 * 3), attention: 'fine',
-      lastStopped: 'Zigbee devices renamed; hallway sensor paired.', nextAction: 'Add the hallway motion automation', status: 'parked' }),
-    P({ id: 'midnight-radio', name: 'Midnight Radio', category: 'community', color: 'purple', order: 70, updatedAt: iso(40), attention: 'fine',
-      lastStopped: 'Night-sky overlay scene built in OBS.', nextAction: 'Set up the new overlay scenes',
-      github: { openIssues: issues(['Alert sound too loud']), commits: commits([['night sky overlay', 42]]), openPRs: 0, fetchedAt: iso(30) } }),
-    P({ id: 'old-site', name: 'Old Portfolio Site', category: 'code', status: 'archived', archivedAt: '2026-09-02', archiveReason: 'Replaced by the new site', lastStopped: 'Frozen at v3.', updatedAt: iso(60 * 24 * 80) }),
-    P({ id: 'chess-bot', name: 'Chess Bot', category: 'code', status: 'archived', archivedAt: '2026-06-14', archiveReason: 'Learned what I wanted', lastStopped: 'Plays a decent 1400.', updatedAt: iso(60 * 24 * 150) }),
-  ];
-  if (many) {
-    projects.push(
-      P({ id: 'pixel-garden', name: 'Pixel Garden', category: 'code', color: 'green', order: 80, updatedAt: iso(300), nextAction: 'Seed the tileset' }),
-      P({ id: 'stargazer', name: 'Stargazer', category: 'life', order: 90, updatedAt: iso(60 * 24 * 20), status: 'parked', attention: 'fine' }),
-      P({ id: 'morse', name: 'Morse', category: 'code', color: 'blue', order: 100, updatedAt: iso(60 * 5), attention: 'fine' }),
-    );
-  }
-  const notes: BoardNote[] = [
-    { id: 'n1', text: 'Ship small. A finished thing beats a perfect plan.', topic: 'Mindset', remind: true, pinned: true },
-    { id: 'n2', text: 'Walk before the first coffee.', topic: 'Health', remind: true, pinned: false },
-    { id: 'n3', text: 'Ask Juno about the pricing review on Thursday.', topic: 'Work', remind: true, pinned: false },
-    { id: 'n4', text: 'Raid comp: two tanks, four healers minimum.', topic: 'Guild Hall', remind: false, pinned: false },
-    { id: 'n5', text: 'When stuck for 20 minutes, write down the question.', topic: 'Mindset', remind: true, pinned: false },
-  ];
-  const day = (d: number, h: number, m = 0) => {
-    const t = new Date();
-    t.setDate(t.getDate() + d);
-    t.setHours(h, m, 0, 0);
-    return t.toISOString();
-  };
-  return {
-    projects,
-    notes,
-    inbox: [
-      { text: 'A tiny CLI that tells me which project I touched last', added: '2026-11-12' },
-      { text: 'Overlay: chat-driven weather in the stream scene', added: '2026-11-15' },
-      { text: 'Print the Lofoten poster for real', added: '2026-11-16' },
-    ],
-    groups: ['code', 'community', 'work', 'life'],
-    usage: {
-      plan: 'Max', capturedAt: iso(25), forecast: '',
-      session: { pct: 42, resets: 'in 2h 10m' }, week: { pct: 61, resets: 'Mon 09:00' },
-      byProduct: [{ name: 'Claude Code', pct: 48 }, { name: 'Chat', pct: 9 }, { name: 'Cowork', pct: 4 }],
-    },
-    schedule: {
-      capturedAt: iso(15), source: 'sample',
-      events: [
-        { title: 'Stand-up with Juno', start: day(0, 9, 30), location: 'Video call' },
-        { title: 'Coffee & sketching', start: day(0, 15, 0), location: 'The Copper Kettle' },
-        { title: 'Climbing', start: day(1, 19, 0), location: 'Dock 9' },
-        { title: 'Stream: night sky overlays', start: day(2, 20, 30), location: 'Studio' },
-        { title: 'Raid night', start: day(3, 20, 0), location: 'Discord' },
-        { title: 'Board games', start: day(5, 18, 30), location: 'The Rookery' },
-      ],
-    },
-    sample: true,
-  };
-}
-
-const LS_KEY = 'night-desk-board-v1';
+/** v2: the demo board became fictional; boards saved from the old sample are left behind. */
+const LS_KEY = 'night-desk-board-v2';
 
 /** In-memory board with localStorage persistence (local dev only). */
 export class MockBoardStore implements BoardStore {
@@ -260,6 +185,14 @@ export class MockBoardStore implements BoardStore {
 
   async setInbox(items: InboxItem[]): Promise<void> {
     this.commit({ inbox: items });
+  }
+
+  /** Throw away this browser's edits and start again from the demo board. */
+  async reset(): Promise<void> {
+    this.commit(sampleState(false));
+    try {
+      localStorage.removeItem(LS_KEY);
+    } catch { /* storage unavailable */ }
   }
 }
 

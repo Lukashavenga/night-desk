@@ -28,11 +28,50 @@ body {
   pointer-events: none;
 }
 
-.fatal {
+/* Corner chip: out of the room, into the OS on its own (board.html). */
+.os-link {
   position: fixed;
-  inset: auto 16px 16px;
-  color: #ff6b5f;
-  white-space: pre-wrap;
+  left: calc(12px + env(safe-area-inset-left));
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 2px 12px;
+  color: #5ff0e0;
+  font: 14px/1.3 system-ui, 'Segoe UI', sans-serif;
+  text-decoration: none;
+  background: rgb(10 6 18 / 0.6);
+  border: 1px solid rgb(95 240 224 / 0.35);
+  border-radius: 8px;
+  opacity: 0.5;
+  transition: opacity 0.2s, border-color 0.2s;
+}
+.os-link[hidden] {
+  display: none;
+}
+.os-link b {
+  font: 400 20px/1 'VT323', monospace;
+  letter-spacing: 0.04em;
+}
+.os-link span:empty {
+  display: none;
+}
+.os-link span {
+  color: #efe6dc;
+}
+.os-link:hover,
+.os-link:focus-visible,
+.os-link.hint {
+  opacity: 1;
+  border-color: #5ff0e0;
+}
+@media (pointer: coarse) {
+  .os-link {
+    min-height: 42px;
+    opacity: 0.8;
+  }
 }
 
 /* Details overlay while zoomed into a monitor */

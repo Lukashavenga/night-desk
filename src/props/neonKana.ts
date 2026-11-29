@@ -1,9 +1,10 @@
 import {
-  AdditiveBlending, BoxGeometry, CatmullRomCurve3, Color, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
+  BoxGeometry, CatmullRomCurve3, Color, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
   MeshStandardMaterial, PointLight, TubeGeometry, Vector3, type BufferGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bendStroke, KANA, type Pt } from '../render/katakana';
+import { glowShell, noGlint } from '../render/glow';
 
 /**
  * Vertical neon sign hung in the window: ナイト ("night") bent in cyan glass inside a magenta border,
@@ -80,15 +81,11 @@ export function neonKanaSign(word = 'ナイト'): NeonKana {
   const borderMat = new MeshBasicMaterial({ color: new Color(PINK).multiplyScalar(3.2), toneMapped: false });
   g.add(new Mesh(tubeAlong(borderRun, R * 0.9), borderMat));
 
-  const haloMat = new MeshBasicMaterial({
-    color: new Color(CYAN).multiplyScalar(0.7), transparent: true, opacity: 0.22, depthWrite: false, blending: AdditiveBlending, toneMapped: false,
-  });
+  const haloMat = glowShell(new Color(CYAN).multiplyScalar(0.7), 0.42);
   const halo = new Mesh(mergeGeometries(haloGeos), haloMat);
   halo.renderOrder = 3;
   g.add(halo);
-  const borderHaloMat = new MeshBasicMaterial({
-    color: new Color(PINK).multiplyScalar(0.7), transparent: true, opacity: 0.2, depthWrite: false, blending: AdditiveBlending, toneMapped: false,
-  });
+  const borderHaloMat = glowShell(new Color(PINK).multiplyScalar(0.7), 0.4);
   const borderHalo = new Mesh(tubeAlong(borderRun, R * 2.6), borderHaloMat);
   borderHalo.renderOrder = 3;
   g.add(borderHalo);
@@ -98,9 +95,9 @@ export function neonKanaSign(word = 'ナイト'): NeonKana {
   g.add(new Mesh(mergeGeometries(caps), blackGlass));
 
   // Clear acrylic backer, cut to the sign with a small margin, on four chrome stand-offs.
-  const acrylic = new MeshPhysicalMaterial({
+  const acrylic = noGlint(new MeshPhysicalMaterial({
     color: '#b8c4d4', roughness: 0.12, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false, clearcoat: 1, clearcoatRoughness: 0.05,
-  });
+  }));
   const backer = new Mesh(new BoxGeometry(W, H, 0.005), acrylic);
   backer.position.z = -0.022;
   g.add(backer);
@@ -128,6 +125,8 @@ export function neonKanaSign(word = 'ナイト'): NeonKana {
   light.position.set(0, 0, 0.12);
   g.add(light);
 
+  const haloBase = haloMat.color.clone();
+  const borderHaloBase = borderHaloMat.color.clone();
   let flickerUntil = 0;
   let stutter = 0;
   return {
@@ -141,8 +140,8 @@ export function neonKanaSign(word = 'ナイト'): NeonKana {
         mat.color.copy(base).multiplyScalar(all * tired);
       });
       borderMat.color.setStyle(PINK).multiplyScalar(3.2 * all);
-      haloMat.opacity = 0.22 * all;
-      borderHaloMat.opacity = 0.2 * all;
+      haloMat.color.copy(haloBase).multiplyScalar(all);
+      borderHaloMat.color.copy(borderHaloBase).multiplyScalar(all);
       light.intensity = BASE_I * all;
     },
     buzz(now) {

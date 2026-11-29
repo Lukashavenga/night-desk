@@ -4,6 +4,7 @@ import {
   Vector2, Vector3, type BufferGeometry, type Material,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bonk } from '../interact/sfx';
 import type { FloatText } from './floatText';
 
@@ -99,7 +100,7 @@ const brass = vinyl('#c9953f', { metalness: 0.6, roughness: 0.4 });
 const hammer = hammerTexture(17);
 hammer.repeat.set(2, 2);
 // Dark hammered iron for the helmet (the axe and shield keep the brighter steel).
-const helmSteel = vinyl('#6d7279', { metalness: 0.72, roughness: 0.36, bumpMap: hammer, bumpScale: 1.6, clearcoat: 0.2 });
+const helmSteel = vinyl('#6d7279', { metalness: 0.72, roughness: 0.36, bumpMap: hammer, bumpScale: 0.7, clearcoat: 0.2 });
 // Horns: ivory at the root through amber to a dark tip, painted along the length (vertex colours).
 const hornMat = vinyl('#ffffff', { vertexColors: true, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.3 });
 // The beard mass gets painted roots and drybrushed highlights (vertex colours).
@@ -169,6 +170,103 @@ function hornGeometry(side: 1 | -1, s: number): TubeGeometry {
   geo.setAttribute('color', new Float32BufferAttribute(col, 3));
   geo.computeVertexNormals();
   return geo;
+}
+
+type V3 = [number, number, number];
+
+/**
+ * One sculpted hair lock: a flattened tube along `pts`, fattest a third of the way down and drawn to
+ * a point, painted from a dark root through copper to a lighter tip (vertex colours), with strand
+ * grooves running its length.
+ */
+function lock(pts: V3[], r0: number, tone = 0, flat = 0.62): BufferGeometry {
+  const curve = new CatmullRomCurve3(pts.map((p) => new Vector3(...p)), false, 'centripetal');
+  const segs = 12;
+  const radial = 9;
+  const geo = new TubeGeometry(curve, segs, 1, radial, false);
+  const pos = geo.attributes.position;
+  const nor = geo.attributes.normal;
+  const col = new Float32Array(pos.count * 3);
+  const p = new Vector3();
+  const n = new Vector3();
+  const root = [0.46, 0.2, 0.08], base = [0.82, 0.43, 0.2], tip = [1, 0.68, 0.36];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    curve.getPointAt(t, p);
+    const rad = r0 * Math.pow(Math.sin(Math.PI * (0.16 + 0.84 * t)), 0.85);
+    for (let j = 0; j <= radial; j++) {
+      const k = i * (radial + 1) + j;
+      n.fromBufferAttribute(nor, k);
+      const groove = 1 + 0.1 * Math.cos(((j % radial) / radial) * Math.PI * 2 * 3 + tone * 9);
+      // Flattened front to back, so neighbouring locks overlap like shingles instead of sausages.
+      pos.setXYZ(k, p.x + n.x * rad * groove, p.y + n.y * rad * groove, p.z + n.z * rad * groove * flat);
+      const a = Math.min(1, t / 0.4);
+      const b = Math.max(0, (t - 0.4) / 0.6);
+      // Crests catch the drybrush, the undersides keep the dark wash.
+      const crest = 0.68 + 0.32 * Math.max(0, n.z) + (groove - 1) * 1.6;
+      for (let q = 0; q < 3; q++) {
+        const v = b > 0 ? base[q] + (tip[q] - base[q]) * b * 0.8 : root[q] + (base[q] - root[q]) * a;
+        col[k * 3 + q] = Math.max(0, Math.min(1, v * crest * (1 + tone * 0.22))) ** 2.2; // sRGB paint to linear
+      }
+    }
+  }
+  geo.setAttribute('color', new Float32BufferAttribute(col, 3));
+  // The strand texture runs along v: turn the tube's UVs so the hairs follow the lock, not ring it.
+  const uv = geo.attributes.uv;
+  for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getY(k) * 1.6 + tone, uv.getX(k) * 0.9);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** The whole head of beard: three overlapping rows of locks fanned along the jaw, then the moustache and brows. */
+function beardGeometry(): BufferGeometry {
+  const r = rng(4242);
+  const parts: BufferGeometry[] = [];
+  const jaw = (u: number): V3 => [2.95 * u, -0.35 - 1.5 * Math.sqrt(Math.max(0, 1 - u * u)), 2.75 - 1.75 * Math.abs(u) ** 3.2];
+  const rows = [
+    { n: 11, len: 1, out: 0.28, rad: 0.5, up: 0 },
+    { n: 10, len: 0.8, out: 0.56, rad: 0.46, up: 0.12 },
+    { n: 8, len: 0.58, out: 0.8, rad: 0.42, up: 0.22 },
+  ];
+  rows.forEach((row, k) => {
+    for (let i = 0; i < row.n; i++) {
+      const u = ((i + 0.5) / row.n) * 2 - 1 + (r() - 0.5) * 0.06;
+      const [x, y, z] = jaw(Math.max(-0.98, Math.min(0.98, u * (1 - k * 0.06))));
+      const mid = 1 - Math.abs(u) ** 1.7;
+      const drop = (0.95 + 1.75 * mid) * row.len * (0.9 + r() * 0.2);
+      const swirl = (r() - 0.5) * 0.5 + u * 0.12;
+      const inward = x * (0.2 + 0.2 * mid);
+      parts.push(lock([
+        [x * 0.96, y + row.up + 0.5, z - 0.75], // rooted inside the jaw
+        [x - inward * 0.2, y + row.up - drop * 0.3, z + row.out],
+        [x - inward * 0.7 + swirl * 0.5, y + row.up - drop * 0.72, z + row.out * 0.8],
+        [x - inward * 1.1 - swirl * 0.35, y + row.up - drop - 0.25, z + row.out * 0.25 - 0.15 + r() * 0.2],
+      ], row.rad * (0.88 + r() * 0.24), r() - 0.5));
+    }
+  });
+  for (const s of [-1, 1]) {
+    // Moustache: three locks a side sweeping out from under the nose, down past the mouth, tips curling up.
+    for (let i = 0; i < 3; i++) {
+      const d = i * 0.2;
+      parts.push(lock([
+        [s * 0.02, -1.3 - d * 0.5, 2.9],
+        [s * (0.75 - d * 0.2), -1.28 - d * 0.7, 3.42 - d * 0.15],
+        [s * (1.65 - d), -1.75 - d * 0.9, 3.1 - d * 0.2],
+        [s * (2.35 - d * 1.4), -1.95 - d * 1.1 + (i === 0 ? 0.12 : -0.1), 2.5],
+        [s * (2.7 - d * 1.5), -1.6 - d * 1.5, 2.25],
+      ], 0.36 - i * 0.05, r() - 0.5, 0.8));
+    }
+    // Brows: two overlapping tufts, angled into a scowl.
+    for (let i = 0; i < 2; i++) {
+      parts.push(lock([
+        [s * (0.62 + i * 0.2), 0.24 + i * 0.1, 2.55],
+        [s * (1.2 + i * 0.15), 0.52 + i * 0.08, 3.0],
+        [s * (1.75 + i * 0.12), 0.66 + i * 0.04, 2.9],
+        [s * (2.2 + i * 0.14), 0.5, 2.68],
+      ], 0.24 - i * 0.04, r() - 0.5, 0.8));
+    }
+  }
+  return mergeGeometries(parts)!;
 }
 
 /** Lumpy displacement along normals: sculpted fur clumps / hair locks. */
@@ -345,9 +443,6 @@ export class Viking {
     // Eyes: solid gloss black, wide set, slightly domed.
     for (const side of [-1, 1]) {
       add(h, new SphereGeometry(0.62, 24, 16), eyeMat, side * 1.38, -0.42, 2.72).scale.set(1, 1, 0.42);
-      // Bushy brows under the helmet rim.
-      const brow = add(h, new CapsuleGeometry(0.22, 1.0, 4, 10), beardMat, side * 1.38, 0.55, 2.82);
-      brow.rotation.z = Math.PI / 2 + side * 0.18;
     }
     add(h, new SphereGeometry(0.42, 14, 10), skin, 0, -0.95, 2.85).scale.set(1, 0.85, 0.7); // button nose
     // Painted catchlights (a big and a small dot) so the gloss-black eyes read alive, and cheek blush.
@@ -363,36 +458,13 @@ export class Viking {
       h.add(blush);
     }
 
-    // Beard: one big sculpted mass over chin and chest, a moustache, and two braids.
-    const beard = new SphereGeometry(1, 48, 32);
-    {
-      const p = beard.attributes.position;
-      const beardCol = new Float32Array(p.count * 3);
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-        // Vertical locks: grooves around the front, slight point at the bottom.
-        const wave = Math.sin(Math.atan2(x, z) * 12 + y * 1.5);
-        const groove = 1 + 0.06 * wave * (z > 0 ? 1 : 0);
-        const point = 1 + 0.18 * Math.max(0, -y) ** 3 * (1 - Math.abs(x));
-        p.setXYZ(i, x * groove, y * point, z * groove);
-        // Paint: dark wash in the grooves and at the roots (top), drybrushed copper on the lock crests.
-        const k = Math.max(0, Math.min(1, 0.5 + 0.5 * wave * (z > 0 ? 1 : 0.3)));
-        const root = Math.max(0, y) * 0.35;
-        const base = [0.78, 0.39, 0.18], dark = [0.42, 0.17, 0.07], hi = [0.95, 0.58, 0.3];
-        const c = [0, 1, 2].map((q) => {
-          const v = k < 0.5 ? dark[q] + (base[q] - dark[q]) * (k * 2) : base[q] + (hi[q] - base[q]) * ((k - 0.5) * 2);
-          return (v * (1 - root)) ** 2.2; // sRGB paint to linear
-        });
-        beardCol.set(c, i * 3);
-      }
-      beard.setAttribute('color', new Float32BufferAttribute(beardCol, 3));
-      beard.computeVertexNormals();
-    }
-    add(h, beard, beardMassMat, 0, -2.6, 2.25).scale.set(2.6, 1.32, 0.78);
+    // Beard: rows of sculpted locks over a dark core that fills the gaps between them, a moustache and
+    // brows in the same hair, and two braids hanging clear of it.
+    const core = new SphereGeometry(1, 24, 16);
+    core.setAttribute('color', new Float32BufferAttribute(new Float32Array(core.attributes.position.count * 3).fill(0.045), 3));
+    add(h, core, beardMassMat, 0, -2.15, 2.2).scale.set(2.35, 1.15, 0.62);
+    add(h, beardGeometry(), beardMassMat);
     for (const side of [-1, 1]) {
-      const mo = add(h, new CapsuleGeometry(0.34, 1.35, 4, 12), beardMat, side * 0.82, -1.32, 2.98);
-      mo.rotation.z = side * 1.2;
-      mo.rotation.y = -side * 0.25;
       // Braid: alternating squashed beads hanging from the beard, a brass ring and a tuft.
       const bx = side * 0.75;
       for (let i = 0; i < 4; i++) {
@@ -428,7 +500,10 @@ export class Viking {
     for (const side of [-1, 1] as const) {
       const hm = add(h, hornGeometry(side, 2.6), hornMat, side * 3.0, 1.6, 0);
       hm.rotation.z = -side * 0.2;
-      add(h, new TorusGeometry(0.33, 0.1, 8, 16).rotateZ(Math.PI / 2), brass, side * 3.12, 1.62, 0); // horn collar
+      // Riveted brass socket the horn seats into.
+      const socket = add(h, new CylinderGeometry(0.82, 0.96, 0.34, 24, 1).rotateZ(-side * (Math.PI / 2 - 0.14)), brass, side * 3.14, 1.6, 0);
+      socket.scale.set(1, 1, 0.96);
+      add(h, new TorusGeometry(0.84, 0.1, 8, 28).rotateY(Math.PI / 2), brass, side * 3.31, 1.64, 0).rotation.z = side * 0.14;
     }
     this.head.add(h);
     this.group.add(this.head);

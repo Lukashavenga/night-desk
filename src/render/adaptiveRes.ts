@@ -1,3 +1,5 @@
+const round = (v: number) => Math.round(v * 100) / 100;
+
 /**
  * Adaptive resolution: drops the render scale in small steps only while frames are genuinely slow,
  * and creeps back up once there is headroom. A device that keeps up never changes; one that can't
@@ -13,12 +15,20 @@ export class AdaptiveResolution {
   private holdUntil = 0;
   private t = 0;
 
-  constructor(
-    private readonly max: number,
-    private readonly min: number,
-    private readonly apply: (pixelRatio: number) => void,
-  ) {
-    this.scale = max;
+  private readonly max: number;
+  private readonly min: number;
+
+  constructor(max: number, min: number, private readonly apply: (pixelRatio: number) => void) {
+    // Same rounding as `set`, so the ends are actually reachable: an unrounded floor (0.825 against a
+    // scale of 0.83) was never reached, and slow devices rebuilt their render targets every 1.5 s.
+    this.max = round(max);
+    this.min = round(min);
+    this.scale = this.max;
+  }
+
+  /** As soft as it goes: nothing left to trade. */
+  get floored(): boolean {
+    return this.scale <= this.min;
   }
 
   get pixelRatio(): number {
@@ -56,7 +66,7 @@ export class AdaptiveResolution {
   }
 
   private set(s: number): void {
-    this.scale = Math.round(s * 100) / 100;
+    this.scale = round(s);
     this.apply(this.scale);
   }
 }

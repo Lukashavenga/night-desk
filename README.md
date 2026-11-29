@@ -1,60 +1,97 @@
-# Night Desk
+<div align="center">
 
-A cozy collector's desk at sundown in Three.js: one vintage CRT per project, with live screens driven by project data.
+# NIGHT//DESK
 
-**▶ Live: [lukashavenga.github.io/night-desk](https://lukashavenga.github.io/night-desk/)** — WebGL, best on a desktop GPU. Time of day follows real Amsterdam time; try [`?time=21:30`](https://lukashavenga.github.io/night-desk/?time=21:30) for night or [`?time=16:08&speed=600`](https://lukashavenga.github.io/night-desk/?time=16:08&speed=600) for a sunset time-lapse. Click the NIGHT//DESK monitor to open the terminal.
+**ナイト・デスク**
 
-![Night Desk at sundown](screenshots/hero-sundown.png)
+A wall of old CRTs over a canal city, running a project board you can actually use.
 
-| Night | Blue hour |
+[**Enter the room**](https://lukashavenga.github.io/night-desk/?enter) &nbsp;·&nbsp; [**OS only**](https://lukashavenga.github.io/night-desk/board.html) &nbsp;·&nbsp; [Title screen](https://lukashavenga.github.io/night-desk/?title)
+
+<img src="docs/media/sunset.webp" alt="Three hours of sunset at the desk, sped up" width="100%">
+
+</div>
+
+The sun really sets in that window: it follows the real sky over Amsterdam, and the lights across the canal come on as it goes. Every screen is live. Click the big tube and you are inside a 90s operating system that happens to be a full project board.
+
+Everything is built in code with [three.js](https://threejs.org). There are no 3D models: the CRTs, the Viking, the knitted throw, the ivy and the city are all geometry and canvas textures generated at load.
+
+## Two ways in
+
+| | The room | OS only |
+| --- | --- | --- |
+| **What** | The whole desk in 3D | Just the project board, full screen |
+| **Open** | [`/?enter`](https://lukashavenga.github.io/night-desk/?enter) | [`/board.html`](https://lukashavenga.github.io/night-desk/board.html) |
+| **Wants** | A desktop GPU, and up to a minute to compile a couple of hundred shaders | Anything with a browser, phones included |
+| **Loads three.js** | Yes | No, about 1.2 MB in all |
+
+The title screen asks which one you want and can remember it. You can switch at any time: the **OS ONLY** chip in the corner of the room, the **ROOM** button in the OS, or the commands `os` and `room`. If the room can't keep up on your machine, it offers the OS by itself.
+
+## The OS
+
+<img src="docs/media/os.webp" alt="Booting the OS, inspecting a quest and using the command line" width="100%">
+
+<table>
+<tr>
+<td width="72%" valign="top"><img src="docs/media/os-desktop.webp" alt="The quest log on a desktop screen"></td>
+<td width="28%" valign="top"><img src="docs/media/os-phone.webp" alt="The quest log on a phone"></td>
+</tr>
+</table>
+
+- **Quests** are projects: grouped by area, dragged to reorder, filtered by who they are waiting on. Each one opens with where you stopped, what it needs next, and its issues, commits and pull requests.
+- **Scrolls** are notes, one of which comes back each day as the omen. **Inventory** is an inbox you can promote to a quest. **Vault** is the archive. **Mana** is a usage meter.
+- **Command line** with history and tab completion: `look`, `find`, `new`, `idea`, `note`, `seal`, `go`, `roll`. Press `Ctrl K`, or type `help`.
+- **On a phone** it becomes a task board with a tab bar, swipes and full-screen sheets, and installs to the home screen.
+
+The public site runs on a **made-up demo board**. Edit it freely: changes stay in your browser, and *System → Reset demo* puts it back.
+
+## The room
+
+<img src="docs/media/tour.webp" alt="A flight past the desk" width="100%">
+
+| Clear night | Rain |
 | --- | --- |
-| ![Night](screenshots/hero-night.png) | ![Blue hour](screenshots/hero-bluehour.png) |
+| ![The desk at night under a full moon](docs/media/night.webp) | ![The desk on a rainy evening](docs/media/rain.webp) |
 
-| Portrait | Phone |
+| | | |
+| --- | --- | --- |
+| ![Viking bobblehead](docs/media/close-viking.webp) | ![Field oscilloscope](docs/media/close-scope.webp) | ![The CRT stack](docs/media/close-stack.webp) |
+| ![The wall](docs/media/close-wall.webp) | ![Notebook, mug and goblin](docs/media/close-notes.webp) | ![The shelves](docs/media/close-shelf.webp) |
+
+**Things to poke:** bonk the Viking, roll the D20, switch the lamp, buzz the neon, make the cat wave, write on the sticky notes, and change channel on the late show.
+
+Tall screens get their own composition:
+
+<p align="center"><img src="docs/media/portrait.webp" alt="Portrait composition" width="420"></p>
+
+### Try a different sky
+
+| Link | What you get |
 | --- | --- |
-| <img src="screenshots/hero-portrait-night.png" width="360" alt="Portrait at night"> | <img src="screenshots/hero-mobile.png" width="220" alt="Phone"> |
+| [`?time=21:30`](https://lukashavenga.github.io/night-desk/?time=21:30) | Night |
+| [`?time=16:08&speed=600`](https://lukashavenga.github.io/night-desk/?time=16:08&speed=600) | A sunset time-lapse |
+| [`?weather=rain&time=20:30`](https://lukashavenga.github.io/night-desk/?weather=rain&time=20:30) | A wet evening |
+| [`?quality=low`](https://lukashavenga.github.io/night-desk/?quality=low) | The phone tier |
+| [`?stats`](https://lukashavenga.github.io/night-desk/?stats) | A frame counter |
+
+## How it works
+
+- **Tubes** (`src/screens`): each screen is a canvas run through a CRT shader with barrel curve, beam scanlines that widen with brightness, an aperture grille, halation, convergence error and a rolling hum bar.
+- **Hardware** (`src/scene`): five CRT models with seeded wear, sticker-bombing from one shared atlas, blinking lamps, VU needles, antennas, and the steel rack that holds them up.
+- **Outside** (`src/world`, `src/time`): sun and moon positions, sky colours, procedural canal houses, and a river with planar reflections. Weather comes from [Open-Meteo](https://open-meteo.com).
+- **Light** (`src/render`): ambient occlusion, depth of field, god rays, bloom and a split-tone grade, with image-based light captured from the room itself.
+- **Speed**: shadow maps redraw only when something moved, static meshes are merged per material, smoke reads one baked noise texture, and the render scale follows the device.
+
+## Run it
 
 ```
 npm install
-npm run dev        # http://localhost:5173
-npm run build      # typecheck + production build into ./dist
-npm run shots      # Playwright quality-loop screenshots into ./screenshots
+npm run dev        # http://localhost:5173, or /board.html for the OS
+npm run build      # typecheck and production build into ./dist
 ```
 
-First time running shots: `npx playwright install chromium`.
+The OS has two Playwright suites, `node scripts/board-os-test.mjs` and `npm run test:mobile`. Run `npx playwright install chromium` first. `scripts/showcase.mjs` captures everything on this page.
 
-## Layout
+## Your own data
 
-- `src/data/` — `ProjectAdapter` interface (`getProjects`, `subscribe`) and the mock adapter. The Project Board adapter (claude db capability) goes next to it and is chosen in `createAdapter`.
-- `src/scene/` — room blockout, CRT builder (each tube face is a mesh named `screen_<projectId>`), slot layout (7 hero slots, overflow shelf, archive shelf).
-  `crtStickers.ts` sticker-bombs the sets from one shared atlas (die-cut vinyl and paper stickers, anime portraits cut from the wall art, katakana, hazard tape, peeling corners), avoiding bezels, knobs, plates and LEDs; `crtAddons.ts` adds the whip antenna, rabbit ears and the TV's backlit VU meter; `crtGreebles.ts` the used-future control hardware (button banks with blinking lamps, toggle banks under a flip guard, lamp rows, seven-segment readouts, key switches, screws); `crtRack.ts` the stencilled steel rack the top row stands on.
-- `src/screens/` — per-CRT `CanvasTexture` drawing (active / needs you / waiting / idle / archived) and the CRT shader (barrel curve, scanlines, grille, pulse, HDR glow).
-- `src/render/` — hero camera with slow drift, post chain (AO → bloom → ACES → vignette + grain), quality tiers, atmosphere (`haze.ts`: drifting haze sheets and the lamp's visible beam) and `katakana.ts` (stroke data shared by the neon sign and stickers, no CJK font needed).
-- `src/time/` — scene clock (real Amsterdam time) and sky state from suncalc (sun/moon position, palette, city lights).
-- `src/world/` — outside the window: sky dome (clouds, stars, moon phase), procedural canal houses, bridge, boats, and a river with planar reflections. The window faces west, so real sunsets happen in it.
-- `src/props/` — clickable D20 and viking bobblehead, live weather cube (Open-Meteo), keyboard, mug steam, fairy lights, the magenta neon tube and the cyan ナイト neon sign hung in the window (`neonKana.ts`), the cabling and lit power strip (`cables.ts`), books, plant, dust motes.
-
-## Dev URL params
-
-| param | effect |
-| --- | --- |
-| `?still` | no camera drift, no simulated commits (for screenshots) |
-| `?cam=<projectId>` | frame one screen up close |
-| `?mock=many` | 10 live + 2 archived projects (overflow + archive shelves) |
-| `?quality=low` | force the mobile tier |
-| `?stats` | fps counter |
-| `?time=17:05` | Amsterdam wall time to start at (or an ISO date) |
-| `?speed=600` | time-lapse multiplier |
-| `?weather=clear\|partly\|cloudy\|rain` | pin the weather instead of fetching it live |
-
-In dev, `window.__board` is the board store (e.g. `__board.saveProject({ name: 'Tidepool', attention: 'you' }, 'tidepool')` flips a screen live).
-
-## Interaction
-
-- The CRT wall (`src/screens/channels.ts`, `infoScreens.ts`): **NIGHT//DESK** title screen (the fjord + longship as a game waiting for PRESS START — click to enter the terminal), **CHRONOS** (Amsterdam time, date, sunrise/sunset, NYC/CAL/SYD), **QUESTS**, **SKY** (now/today/tomorrow over a pixel Amsterdam), **LEDGER** (next events + today's reminder), **MANA** (Claude usage) and **LATE SHOW** (the reference-style artwork, cycling on channel flips with VHS static). Each tube has pixel-art behind its info and its own CRT model (monitor, TV with side controls, portable with handle, terminal, slim). Deep link `#<channelId>`.
-- Portrait screens (e.g. a 2K monitor rotated) get their own taller composition automatically.
-- Wall art (`assets/art`, `assets/channels`): gilded painting above the CRTs, taped poster, framed prints on the shelf, desk photo.
-- Click the **NIGHT//DESK** monitor to open **NIGHT//DESK**, a 90s terminal with the Project Board's full feature set: quests grouped by area (drag to reorder or move between areas), attention filters, search, inspect drawer with GitHub issues/commits/PRs, configure drawer (all fields, colour, archive, delete), scrolls (notes + daily reminder), inbox (capture, promote, remove), vault (unarchive), Claude usage, world clocks, weather, and the Amsterdam schedule. Keyboard: `1-5` views, `/` search, `n` new, `j/k` + `Enter`, `e` edit, `Ctrl/⌘K` command line (`help`, `find`, `look`, `idea`, `note`, `seal`, `go`, `roll`). Deep link: `#codex`.
-- Data: `src/data/board.ts` mirrors the Project Board's `claude db` schema (`projects`, `notes`, `meta/inbox|layout|usage|schedule`). The mock store persists to localStorage; `?fresh` starts from the sample.
-- Click a monitor to zoom in with a details panel (Jump in / Repo). Esc, the ×, or a click outside returns. Deep link: `#<projectId>`.
-- Click the D20 to roll, the viking to bonk, the lucky cat to wave, the desk lamp to switch it (its beam goes with it), either neon sign to make them buzz.
+Nothing personal ships from here. A clone and the public build only know the fictional board in `src/data/demo.ts`. To run the desk on your own board, write a store with the `BoardStore` interface (`src/data/board.ts`) in `src/data/bridgeStore.ts`, plus an optional Vite plugin in `scripts/boardBridge.mjs`. Both are git-ignored, loaded only by the dev server, and never part of a build. Artwork in `assets/local/` overrides the public pictures the same way.

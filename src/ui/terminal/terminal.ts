@@ -86,9 +86,10 @@ const COMMANDS: [string, string][] = [
   ['time', 'the hour in each realm'],
   ['clear', 'clear the log'],
   ['reboot', 'restart NIGHT//DESK'],
+  ['os · room', 'the OS on its own · the 3D room'],
   ['exit', 'back to the desk'],
 ];
-const VERBS = ['help', 'go', 'find', 'look', 'edit', 'new', 'idea', 'note', 'seal', 'unseal', 'roll', 'sound', 'time', 'clear', 'reboot', 'exit', 'quests', 'scrolls', 'inventory', 'vault', 'mana'];
+const VERBS = ['help', 'go', 'find', 'look', 'edit', 'new', 'idea', 'note', 'seal', 'unseal', 'roll', 'sound', 'time', 'clear', 'reboot', 'os', 'room', 'exit', 'quests', 'scrolls', 'inventory', 'vault', 'mana'];
 const KEYS: [string, string][] = [
   ['1 – 5', 'switch view'],
   ['/', 'search quests'],
@@ -355,6 +356,8 @@ export class Terminal {
           <button type="button" class="tm-mbtn cmdbtn" data-act="cmd" aria-label="Command line" aria-expanded="false" title="Command line">&gt;_</button>
           <button type="button" class="tm-mbtn sysbtn" data-act="system" aria-label="System and help" title="System &amp; help">${icon('gear', 18)}</button>
           <button type="button" class="tm-mbtn sound" data-act="sound">♪</button>
+          <button type="button" class="tm-demo" data-act="system" title="Demo data: what you change stays in this browser" hidden>DEMO</button>
+          <a class="tm-mbtn room" href="./?enter" aria-label="Enter the 3D room" title="Enter the 3D room">ROOM</a>
           <button type="button" class="tm-mbtn power" data-act="exit" aria-label="Back to the desk" title="Back to the desk (Esc)">⏻</button>
         </header>
         <div class="tm-desktop" style="--wall:url(${dungeonUrl})">
@@ -792,6 +795,7 @@ export class Terminal {
   }
 
   private renderMenubar(): void {
+    this.$('.tm-demo')?.toggleAttribute('hidden', !this.state.sample);
     const w = this.weather;
     const u = this.state.usage;
     const wx = this.$('.tm-mwx');
@@ -1196,14 +1200,16 @@ export class Terminal {
   }
 
   private systemHTML(): string {
-    const body = `<div class="tm-sysrow"><div><div class="tm-flabel">SPEAKER</div><p class="dim">blips, boots and fanfares. haptics follow on phones.</p></div>
+    const demo = this.state.sample && this.store.reset ? `<div class="tm-sysrow"><div><div class="tm-flabel">DEMO BOARD</div><p class="dim">everything here is made up. what you change is kept in this browser only.</p></div>
+        <button type="button" class="tm-btn danger" data-act="reset-demo">RESET DEMO</button></div>` : '';
+    const body = `${demo}<div class="tm-sysrow"><div><div class="tm-flabel">SPEAKER</div><p class="dim">blips, boots and fanfares. haptics follow on phones.</p></div>
         <button type="button" class="tm-toggle" data-act="sound"><span class="knob"></span><span class="on">ON</span><span class="off">OFF</span></button></div>
       <div class="tm-flabel">COMMANDS</div>
       <dl class="tm-help">${COMMANDS.map(([c, d]) => `<dt>${esc(c)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>
       <div class="tm-flabel">KEYS</div>
       <dl class="tm-help keys">${KEYS.map(([k, d]) => `<dt>${k.split(' · ').map((x) => `<kbd>${esc(x)}</kbd>`).join(' ')}</dt><dd>${esc(d)}</dd>`).join('')}</dl>
-      <p class="dim">NIGHT//DESK v0.9.3 · ${this.state.sample ? 'sample board (local)' : 'live board'} · ${this.live().length} quests · ${this.state.notes.length} scrolls</p>`;
-    const foot = `<button type="button" class="tm-btn" data-act="reboot">↻ REBOOT</button><span class="grow"></span><button type="button" class="tm-btn danger" data-act="exit">⏻ BACK TO THE DESK</button>`;
+      <p class="dim">NIGHT//DESK v0.9.3 · ${this.state.sample ? 'demo board (this browser)' : 'live board'} · ${this.live().length} quests · ${this.state.notes.length} scrolls</p>`;
+    const foot = `<button type="button" class="tm-btn" data-act="reboot">↻ REBOOT</button><span class="grow"></span><a class="tm-btn" data-os href="./board.html">OS ONLY ↗</a><a class="tm-btn" data-room href="./?enter">ENTER THE ROOM ↗</a><button type="button" class="tm-btn danger" data-act="exit">⏻ BACK TO THE DESK</button>`;
     return this.modalWin('SYSTEM.CFG // HELP', 'gear', 'var(--g)', body, foot);
   }
 
@@ -1408,6 +1414,12 @@ export class Terminal {
     switch (d.act) {
       case 'enter': return;
       case 'exit': return this.onExit();
+      case 'reset-demo':
+        if (!this.arm('reset-demo', btn, 'REALLY RESET?')) return;
+        await this.store.reset?.();
+        this.closeModal(true);
+        this.toast('DEMO RESET', 'the board is as it was', 'crystal', 'tap');
+        return;
       case 'sound':
         setMuted(!isMuted());
         this.renderSound();
@@ -1703,6 +1715,12 @@ export class Terminal {
         return this.say();
       case 'reboot': case 'restart':
         return this.reboot();
+      case 'desk': case 'room':
+        if (this.root.classList.contains('tm-app')) return location.assign('./?enter');
+        return this.onExit();
+      case 'os':
+        if (this.root.classList.contains('tm-app')) return this.say('> you are already in the machine.');
+        return location.assign('./board.html');
       case 'exit': case 'quit': case 'logout': case 'bye':
         return this.onExit();
       default:

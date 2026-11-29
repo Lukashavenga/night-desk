@@ -1,5 +1,5 @@
 import {
-  CatmullRomCurve3,  TubeGeometry, ExtrudeGeometry, Shape, type BufferGeometry,  TorusGeometry,  DoubleSide,  AdditiveBlending, BoxGeometry, Color, LatheGeometry, Vector2, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
+  CanvasTexture, CatmullRomCurve3,  TubeGeometry, ExtrudeGeometry, Shape, type BufferGeometry,  TorusGeometry,  DoubleSide,  AdditiveBlending, BoxGeometry, Color, LatheGeometry, Vector2, CylinderGeometry, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
   MeshPhysicalMaterial, MeshStandardMaterial, PlaneGeometry, PointLight,
   SphereGeometry, SpotLight, Vector3,
 } from 'three';
@@ -20,6 +20,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildDeskBase } from './deskBase';
 import { lightCone } from '../render/haze';
+import { glowBlend, lightBlend, noGlint } from '../render/glow';
 
 /** Key heights/positions shared with the layout (metres, y up, window looks down -z = west). */
 export const ROOM = {
@@ -146,6 +147,26 @@ function buildCrownAndCeiling(walnutMat: MeshStandardMaterial, darkWalnut: MeshS
   beams.receiveShadow = true;
   grp.add(beams);
   return grp;
+}
+
+/** LED-strip wash: a soft falloff from the top edge with rounded, uneven ends. */
+function washTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const x = c.getContext('2d')!;
+  const img = x.createImageData(256, 128);
+  for (let v = 0; v < 128; v++) for (let u = 0; u < 256; u++) {
+    const t = v / 127;
+    const e = Math.min(u, 255 - u) / 255;
+    const side = Math.min(1, e / 0.16);
+    const k = Math.pow(1 - t, 1.9) * side * side * (3 - 2 * side) * (0.9 + 0.1 * Math.sin(u * 0.11) * Math.sin(u * 0.037 + 1));
+    const i = (v * 256 + u) * 4;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+    img.data[i + 3] = Math.round(k * 255);
+  }
+  x.putImageData(img, 0, 0);
+  return new CanvasTexture(c);
 }
 
 export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): Room {
@@ -327,7 +348,8 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   g.add(frame);
   const pane = new Mesh(
     new PlaneGeometry(ww, wh),
-    new MeshPhysicalMaterial({ color: '#000000', roughness: 0.34, metalness: 0, specularIntensity: 0.3, transparent: true, opacity: 1, depthWrite: false, envMapIntensity: 0.35, blending: AdditiveBlending }),
+    // It mirrors the room, not the bare lights: the kana sign's own lamp sat on the pane as a cyan blob.
+    noGlint(new MeshPhysicalMaterial({ color: '#000000', roughness: 0.34, metalness: 0, specularIntensity: 0.3, transparent: true, opacity: 1, depthWrite: false, envMapIntensity: 0.35, blending: AdditiveBlending })),
   );
   pane.position.set(wx, wy, fz - 0.01);
   pane.name = 'window_glass';
@@ -457,7 +479,7 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
   collar.position.y = -0.012;
   shade.add(rim, collar);
   // The beam itself, hanging in the dusty air between the shade and the left CRT.
-  const beam = lightCone(0.8, 0.078, 0.52, '#ffa858', 0.6);
+  const beam = lightCone(0.8, 0.078, 0.52, '#ffa858', 0.75, { floorY: dy, wallZ });
   beam.mesh.position.y = -0.1;
   shade.add(beam.mesh);
   // Filament bulb: warm glass globe with a brighter core.
@@ -535,6 +557,40 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
     const strip = new Mesh(new BoxGeometry(rx1 - rx0 - 0.04, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#ffe090').multiplyScalar(1.15), toneMapped: false }));
     strip.position.set((rx0 + rx1) / 2, y - 0.033, wallZ + sd - 0.04);
     g.add(strip);
+  }
+  // The upper bay has its own strip in the cove's violet, so its props stand against a glow instead of
+  // a black hole. Painted light (additive gradients on the wall and the boards), not another real one:
+  // a light costs every material in the room, a gradient costs its own pixels.
+  const violet = new Mesh(new BoxGeometry(rx1 - rx0 - 0.04, 0.004, 0.008), new MeshBasicMaterial({ color: new Color('#b06aff').multiplyScalar(1.7), toneMapped: false }));
+  violet.position.set((rx0 + rx1) / 2, 2.06 - 0.033, wallZ + sd - 0.04);
+  g.add(violet);
+  const washTex = washTexture();
+  // Two coats: one multiplies the surface's own light (so the damask and the grain show in it), and a
+  // faint additive one for the haze right under the strip.
+  const wash = (w: number, h: number, color: string, gain: number, haze: number, setup: (m: Mesh) => void) => {
+    for (const [k, blend] of [[gain, lightBlend], [haze, glowBlend]] as const) {
+      const m = new Mesh(new PlaneGeometry(w, h), blend(new MeshBasicMaterial({ map: washTex, color: new Color(color).multiplyScalar(k), toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3 })));
+      setup(m);
+      m.name = 'led_wash';
+      m.renderOrder = blend === lightBlend ? 1 : 2;
+      g.add(m);
+    }
+  };
+  const bayX = (rx0 + rx1) / 2;
+  const bayW = rx1 - rx0 - 0.01;
+  // Wall behind each bay, bright under the strip and gone by the board below; then each board's top.
+  const bays: [number, number, string, number, number][] = [
+    [2.06 - ST, ROOM.shelfHigh, '#a04cff', 34, 0.11],
+    [ROOM.shelfHigh - ST, ROOM.shelfLow, '#ffb060', 7, 0.03],
+    [ROOM.shelfLow - ST, WAIN + 0.05, '#ffb060', 9, 0.03],
+  ];
+  for (const [yTop, yBottom, color, gain, haze] of bays) {
+    wash(bayW, yTop - yBottom, color, gain, haze, (m) => m.position.set(bayX, (yTop + yBottom) / 2, wallZ + 0.0035));
+    wash(bayW, sd - 0.01, color, gain * 0.3, haze * 0.3, (m) => {
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = Math.PI;
+      m.position.set(bayX, yBottom + 0.0015, wallZ + sd / 2);
+    });
   }
 
   // Old-school AO decals: soft dark gradients where surfaces meet.
@@ -678,8 +734,8 @@ export function buildRoom(opts: { shadowMapSize: number; anisotropy: number }): 
       key.intensity = (4.2 + 4.5 * (1 - s.night)) * 0.8;
       // Bounce rises as the daylight goes, so the low walnut never sinks to black.
       const lampK = lampOn ? 1 : 0.35;
-      floorBounce.intensity = (0.35 + 2.1 * s.night) * lampK * 0.8;
-      roomBounce.intensity = (0.35 + 2.0 * s.night) * (0.6 + 0.4 * lampK) * 0.8;
+      floorBounce.intensity = (0.75 + 1.7 * s.night) * lampK * 0.8;
+      roomBounce.intensity = (0.8 + 1.55 * s.night) * (0.6 + 0.4 * lampK) * 0.8;
     },
   };
 }

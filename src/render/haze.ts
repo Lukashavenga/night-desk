@@ -1,7 +1,8 @@
 import {
-  AdditiveBlending, Color, CylinderGeometry, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, PlaneGeometry,
+  Color, CylinderGeometry, DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, PlaneGeometry,
   RedFormat, RepeatWrapping, ShaderMaterial, Vector2, type ColorRepresentation,
 } from 'three';
+import { glowBlend } from './glow';
 
 /**
  * The same 4-octave value-noise fbm the shaders used to compute per pixel, baked once into a small
@@ -72,7 +73,7 @@ export function hazeSheet(w: number, h: number, opts: {
   bottom: ColorRepresentation; top: ColorRepresentation; strength: number;
   centre?: [number, number]; radius?: [number, number]; scale?: number; seed?: number;
 }): HazeSheet {
-  const material = new ShaderMaterial({
+  const material = glowBlend(new ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uBottom: { value: new Color(opts.bottom) },
@@ -107,11 +108,8 @@ export function hazeSheet(w: number, h: number, opts: {
         gl_FragColor = vec4(col * (0.35 + 0.65 * n) * fall * e.x * e.y * uStrength, 1.0);
       }
     `,
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
     toneMapped: false,
-  });
+  }));
   const mesh = new Mesh(new PlaneGeometry(w, h), material);
   mesh.name = 'haze';
   mesh.renderOrder = 4;
@@ -137,16 +135,24 @@ export interface LightCone {
  * A visible beam: an open cone whose apex (radius r0) is at the origin and which opens along −y to
  * radius r1 at `len`. Point it by rotating the mesh (local −y is the beam direction).
  */
-export function lightCone(len: number, r0: number, r1: number, color: ColorRepresentation, strength: number): LightCone {
+export function lightCone(
+  len: number, r0: number, r1: number, color: ColorRepresentation, strength: number,
+  /** World planes the beam dissolves into (desk top y, back wall z), so it never cuts a hard line across them. */
+  soft: { floorY?: number; wallZ?: number } = {},
+): LightCone {
   const geo = new CylinderGeometry(r0, r1, len, 40, 1, true).translate(0, -len / 2, 0);
-  const material = new ShaderMaterial({
-    uniforms: { uColor: { value: new Color(color) }, uStrength: { value: strength }, uLen: { value: len }, uTime: { value: 0 }, uNoise: { value: bakedNoise() } },
+  const material = glowBlend(new ShaderMaterial({
+    uniforms: {
+      uColor: { value: new Color(color) }, uStrength: { value: strength }, uLen: { value: len }, uTime: { value: 0 }, uNoise: { value: bakedNoise() },
+      uFloorY: { value: soft.floorY ?? -100 }, uWallZ: { value: soft.wallZ ?? -100 },
+    },
     vertexShader: /* glsl */ `
-      varying float vAlong; varying vec3 vN; varying vec3 vV; varying vec3 vPos;
+      varying float vAlong; varying vec3 vN; varying vec3 vV; varying vec3 vPos; varying vec3 vWorld;
       uniform float uLen;
       void main() {
         vAlong = -position.y / uLen;
         vPos = position;
+        vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vN = normalize(normalMatrix * normal);
         vV = normalize(-mv.xyz);
@@ -154,23 +160,21 @@ export function lightCone(len: number, r0: number, r1: number, color: ColorRepre
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform vec3 uColor; uniform float uStrength; uniform float uTime;
-      varying float vAlong; varying vec3 vN; varying vec3 vV; varying vec3 vPos;
+      uniform vec3 uColor; uniform float uStrength; uniform float uTime; uniform float uFloorY; uniform float uWallZ;
+      varying float vAlong; varying vec3 vN; varying vec3 vV; varying vec3 vPos; varying vec3 vWorld;
       ${NOISE}
       void main() {
         // Bright at the shade, gone by the end; soft at the silhouette, dense through the middle.
         float along = pow(1.0 - clamp(vAlong, 0.0, 1.0), 1.6) * smoothstep(0.0, 0.08, vAlong);
-        float face = pow(abs(dot(normalize(vN), normalize(vV))), 1.4);
+        float face = pow(abs(dot(normalize(vN), normalize(vV))), 2.2);
+        along *= smoothstep(0.0, 0.14, vWorld.y - uFloorY) * smoothstep(0.0, 0.16, vWorld.z - uWallZ);
         float dust = 0.75 + 0.5 * fbm(vPos.xz * 9.0 + vec2(0.0, vPos.y * 4.0) + uTime * 0.05);
         gl_FragColor = vec4(uColor * along * face * dust * uStrength, 1.0);
       }
     `,
-    transparent: true,
-    depthWrite: false,
     side: DoubleSide,
-    blending: AdditiveBlending,
     toneMapped: false,
-  });
+  }));
   const mesh = new Mesh(geo, material);
   mesh.name = 'light_cone';
   mesh.renderOrder = 4;

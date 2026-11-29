@@ -2,11 +2,89 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0714" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="A retro-cyber collector's desk in Three.js: a wall of live CRTs, neon and a canal city outside the window, running a project board you can actually use." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="NIGHT//DESK" />
+    <meta property="og:description" content="A wall of live CRTs, neon and a canal city at sundown, running a project board you can actually use. Three.js, no models." />
+    <meta property="og:image" content="https://lukashavenga.github.io/night-desk/social.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="./board-icon.svg" />
     <title>Night Desk</title>
+    <style>
+      /* The title screen is plain HTML so it paints at once; the 3D room only downloads if it is chosen. */
+      html, body { margin: 0; height: 100%; background: #0b0714; overflow: hidden; }
+      #app { position: fixed; inset: 0; }
+      #splash {
+        --cy: #5ff0e0; --pk: #ff4fb0; --tx: #efe6dc; --dim: #b3a6bd;
+        position: fixed; inset: 0; z-index: 50; display: grid; align-items: end; overflow: auto;
+        color: var(--tx); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; transition: opacity 0.7s ease;
+      }
+      #splash[hidden] { display: none; }
+      #splash.out { opacity: 0; pointer-events: none; }
+      #splash .bg { position: fixed; inset: 0; background: #0b0714 url(./poster.webp) 50% 40% / cover no-repeat; }
+      #splash .bg::after {
+        content: ""; position: absolute; inset: 0;
+        background:
+          repeating-linear-gradient(0deg, rgb(0 0 0 / 0.16) 0 1px, transparent 1px 3px),
+          linear-gradient(0deg, rgb(8 4 16 / 0.96) 0%, rgb(8 4 16 / 0.74) 34%, rgb(8 4 16 / 0.18) 66%, rgb(8 4 16 / 0.5) 100%);
+      }
+      #splash .in { position: relative; box-sizing: border-box; width: min(1080px, 100%); margin: 0 auto; padding: 24px clamp(18px, 5vw, 56px) calc(26px + env(safe-area-inset-bottom)); }
+      #splash .jp { margin: 0; color: var(--pk); letter-spacing: 0.42em; font-size: 13px; text-shadow: 0 0 14px rgb(255 79 176 / 0.8); }
+      #splash h1 { margin: 2px 0 6px; font: 400 clamp(54px, 11vw, 116px)/0.86 "VT323", ui-monospace, monospace; letter-spacing: 0.01em; color: #eafffb; text-shadow: 0 0 6px rgb(95 240 224 / 0.75), 0 0 34px rgb(95 240 224 / 0.45); }
+      #splash .lead { margin: 0 0 20px; max-width: 56ch; color: #ded2e0; text-wrap: pretty; }
+      #splash .go { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+      #splash .card {
+        display: block; box-sizing: border-box; padding: 15px 18px 16px; text-align: left; text-decoration: none; cursor: pointer;
+        color: inherit; font: inherit; background: rgb(12 7 22 / 0.72); border: 1px solid rgb(255 255 255 / 0.16); border-radius: 10px;
+        backdrop-filter: blur(8px); transition: border-color 0.16s, background 0.16s, transform 0.16s;
+      }
+      #splash .card:hover, #splash .card:focus-visible { border-color: var(--c); background: rgb(20 11 34 / 0.86); transform: translateY(-2px); outline: 0; box-shadow: 0 0 26px color-mix(in srgb, var(--c) 34%, transparent); }
+      #splash .card b { display: block; font: 400 31px/1.05 "VT323", ui-monospace, monospace; color: var(--c); letter-spacing: 0.03em; }
+      #splash .card span { color: var(--dim); font-size: 14px; }
+      #splash .foot { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; margin: 16px 0 0; font-size: 13px; color: var(--dim); }
+      #splash .foot a { color: inherit; }
+      #splash .foot label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+      #splash .foot input { accent-color: #5ff0e0; }
+      #splash .load { display: none; }
+      #splash.loading .go, #splash.loading .lead, #splash.loading .foot label { display: none; }
+      #splash.loading .load { display: block; }
+      #splash .bar { height: 6px; border-radius: 3px; overflow: hidden; background: rgb(255 255 255 / 0.12); }
+      /* Scaled with a transition: it keeps gliding on the compositor while the page builds the room. */
+      #splash .bar i { display: block; height: 100%; transform-origin: 0 50%; transform: scaleX(0.02); background: linear-gradient(90deg, #ff4fb0, #5ff0e0); transition: transform 0.6s ease-out; }
+      #splash .stage { display: flex; justify-content: space-between; gap: 16px; margin: 10px 0 0; font: 400 22px/1.1 "VT323", ui-monospace, monospace; color: var(--cy); }
+      #splash .stage a { color: var(--tx); white-space: nowrap; }
+      #splash .note { margin: 6px 0 0; font-size: 13px; color: var(--dim); }
+      @media (max-width: 620px) { #splash .go { grid-template-columns: 1fr; } #splash .bg { background-position: 46% 30%; } }
+      @media (prefers-reduced-motion: reduce) { #splash, #splash .card, #splash .bar i { transition: none; } }
+    </style>
   </head>
   <body>
     <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <div id="splash" hidden>
+      <div class="bg"></div>
+      <main class="in">
+        <p class="jp" aria-hidden="true">ナイト・デスク</p>
+        <h1>NIGHT//DESK</h1>
+        <p class="lead">A wall of old CRTs over a canal city, running a project board you can actually use. Step into the room, or go straight to the machine.</p>
+        <div class="go">
+          <button type="button" class="card" id="enter" style="--c: #ff7ac4"><b>ENTER THE ROOM</b><span>The full 3D desk. Wants a decent GPU, and compiles its shaders first, so give it a moment.</span></button>
+          <a class="card" id="os" href="./board.html" style="--c: #5ff0e0"><b>OS ONLY</b><span>Just the project board, full screen. Opens at once on anything, phones included.</span></a>
+        </div>
+        <div class="load" role="status" aria-live="polite">
+          <div class="bar"><i id="bar"></i></div>
+          <p class="stage"><span id="stage">WAKING THE TUBES</span><a href="./board.html">OS ONLY &rarr;</a></p>
+          <p class="note" id="note">The room compiles a couple of hundred shaders before it opens. The OS is ready now.</p>
+        </div>
+        <p class="foot">
+          <label><input type="checkbox" id="remember" /> Always start this way</label>
+          <span>Demo data. What you change stays in this browser.</span>
+          <a href="https://github.com/Lukashavenga/night-desk">Source</a>
+        </p>
+      </main>
+    </div>
+    <script type="module" src="/src/entry.ts"></script>
   </body>
 </html>

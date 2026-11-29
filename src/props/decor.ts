@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BoxGeometry, ExtrudeGeometry, Shape, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry,
+  BoxGeometry, ExtrudeGeometry, Shape, BufferAttribute, BufferGeometry, CanvasTexture, CapsuleGeometry, CatmullRomCurve3, Color, CylinderGeometry,
   Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
   MeshStandardMaterial, PlaneGeometry, PointLight, Points, PointsMaterial, SRGBColorSpace, SphereGeometry,
   RepeatWrapping, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3,
@@ -12,6 +12,10 @@ import { mechanicalKeyboard } from './keyboard';
 import { orchid, pothos } from './plants';
 import { mugWithSteam } from './coffeeMug';
 import { blob } from './contactShadows';
+import { localOr } from '../localAssets';
+import { glowBlend, glowShell, noGlint } from '../render/glow';
+import { fieldScope } from './fieldScope';
+import { flameGeometry } from './flame';
 import { neonKanaSign } from './neonKana';
 import { hazeSheet } from '../render/haze';
 import { buildCabling } from './cables';
@@ -142,8 +146,8 @@ function neonSign(): { group: Group; update(t: number): void; buzz(now: number):
   const mat = new MeshBasicMaterial({ color: new Color(NEON).multiplyScalar(4.2), toneMapped: false });
   const tube = new Mesh(new CylinderGeometry(0.009, 0.009, L - 0.03, 16).rotateZ(Math.PI / 2), mat);
   g.add(tube);
-  const haloMat = new MeshBasicMaterial({ color: new Color(NEON).multiplyScalar(0.9), transparent: true, opacity: 0.28, depthWrite: false, blending: AdditiveBlending, toneMapped: false });
-  const halo = new Mesh(new CylinderGeometry(0.026, 0.026, L - 0.01, 20).rotateZ(Math.PI / 2), haloMat);
+  const haloMat = glowShell(new Color(NEON).multiplyScalar(0.9), 0.5);
+  const halo = new Mesh(new CapsuleGeometry(0.034, L - 0.06, 10, 24).rotateZ(Math.PI / 2), haloMat);
   g.add(halo);
   // Dark end caps and two stand-off clips to the wall.
   for (const side of [-1, 1]) {
@@ -230,31 +234,6 @@ function waxTexture(): CanvasTexture {
   t.colorSpace = SRGBColorSpace;
   t.wrapS = t.wrapT = RepeatWrapping;
   return t;
-}
-
-/** Teardrop flame with a blue root, a hot white-yellow core and an orange tip (vertex coloured). */
-function flameGeometry(h: number, r: number): BufferGeometry {
-  const pts: Vector2[] = [];
-  for (let i = 0; i <= 14; i++) {
-    const k = i / 14; // 0 bottom, 1 tip
-    const rad = r * Math.sin(Math.PI * Math.pow(k, 0.62)) * (1 - 0.35 * k);
-    pts.push(new Vector2(Math.max(0, rad), k * h));
-  }
-  const geo = new LatheGeometry(pts, 14);
-  const pos = geo.attributes.position;
-  const col = new Float32Array(pos.count * 3);
-  const blue = new Color('#3a5cff').multiplyScalar(0.7);
-  const core = new Color('#fff1c8').multiplyScalar(3.2);
-  const tip = new Color('#ff8a24').multiplyScalar(2.2);
-  const c = new Color();
-  for (let i = 0; i < pos.count; i++) {
-    const k = pos.getY(i) / h;
-    if (k < 0.18) c.copy(blue).lerp(core, k / 0.18);
-    else c.copy(core).lerp(tip, Math.min(1, (k - 0.18) / 0.7));
-    col.set([c.r, c.g, c.b], i * 3);
-  }
-  geo.setAttribute('color', new BufferAttribute(col, 3));
-  return geo;
 }
 
 /**
@@ -375,13 +354,13 @@ function candle(): { group: Group; update(t: number): void } {
   ember.position.set(0.0032, base + H - 0.0156 + 0.0122, 0);
   g.add(wick, ember);
 
-  const flameMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.92, depthWrite: false, blending: AdditiveBlending, toneMapped: false });
+  const flameMat = glowBlend(new MeshBasicMaterial({ vertexColors: true, opacity: 0.92, toneMapped: false }));
   const flame = new Mesh(flameGeometry(0.026, 0.0048), flameMat);
   const flameY = base + H - 0.0156 + 0.004;
   flame.position.y = flameY;
   g.add(flame);
   // Soft glow around the flame so it reads as a warm haze, not a hot pinpoint.
-  const flameGlow = new Mesh(new SphereGeometry(0.026, 16, 12), new MeshBasicMaterial({ color: new Color('#ff842c').multiplyScalar(0.5), transparent: true, opacity: 0.2, depthWrite: false, blending: AdditiveBlending, toneMapped: false }));
+  const flameGlow = new Mesh(new SphereGeometry(0.045, 24, 16), glowShell(new Color('#ff842c').multiplyScalar(0.5), 0.34, 3.2));
   flameGlow.position.y = flameY + 0.012;
   flameGlow.scale.set(1, 1.35, 1);
   g.add(flameGlow);
@@ -504,9 +483,9 @@ function photoFrame(url: string, w = 0.13, h = 0.18): Group {
   const tex = loader.load(url);
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 8;
-  const photo = new Mesh(new PlaneGeometry(ow - 2 * m + 0.002, oh - 2 * m + 0.002), new MeshStandardMaterial({ map: tex, roughness: 0.45 }));
+  const photo = new Mesh(new PlaneGeometry(ow - 2 * m + 0.002, oh - 2 * m + 0.002), new MeshStandardMaterial({ map: tex, roughness: 0.45, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.14 }));
   photo.position.z = 0.0004;
-  const glass = new Mesh(new PlaneGeometry(ow, oh), new MeshPhysicalMaterial({ color: '#000', roughness: 0.12, transparent: true, opacity: 0.1, clearcoat: 1, clearcoatRoughness: 0.18, specularIntensity: 0.6 }));
+  const glass = new Mesh(new PlaneGeometry(ow, oh), noGlint(new MeshPhysicalMaterial({ color: '#000', roughness: 0.12, transparent: true, opacity: 0.1, clearcoat: 1, clearcoatRoughness: 0.18, specularIntensity: 0.6 })));
   glass.position.z = 0.0024;
   // Hardboard back with a strut: hinged at the top, kicked out behind.
   const back = new Mesh(new BoxGeometry(ow + 0.008, oh + 0.008, 0.0025), new MeshStandardMaterial({ color: '#4a3526', roughness: 0.9 }));
@@ -542,7 +521,7 @@ function dust(count: number): { points: Points; update(t: number, sunAmount: num
   }
   geo.setAttribute('position', new BufferAttribute(pos, 3));
   const base = pos.slice();
-  const mat = new PointsMaterial({ size: 0.006, map: softDot(), transparent: true, depthWrite: false, blending: AdditiveBlending, color: '#ffd9a8', opacity: 0 });
+  const mat = glowBlend(new PointsMaterial({ size: 0.006, map: softDot(), color: '#ffd9a8', opacity: 0 }));
   const points = new Points(geo, mat);
   return {
     points,
@@ -610,7 +589,7 @@ export function buildDecor(opts: { particles: number }): Decor {
   group.add(books());
 
   // The cats, framed.
-  const cats = photoFrame(catsUrl, 0.12, 0.16);
+  const cats = photoFrame(localOr('cats', catsUrl), 0.12, 0.16);
   // Front right of the desk, turned to the room: on the left it hid behind the viking and the lucky cat.
   cats.position.set(0.95, deskY, 0.37);
   cats.rotation.y = -0.42;
@@ -633,6 +612,11 @@ export function buildDecor(opts: { particles: number }): Decor {
   // Leads off the backs of the sets into a power strip with a glowing rocker.
   const cabling = buildCabling();
   group.add(cabling.group);
+  // A field scope in the corner between the rack and the wainscot, its trace always running.
+  const scope = fieldScope();
+  scope.group.position.set(0.985, deskY, -0.1);
+  scope.group.rotation.y = -0.3;
+  group.add(scope.group);
   // The steel rack the top row of sets stands on.
   group.add(buildCrtRack());
 
@@ -658,6 +642,7 @@ export function buildDecor(opts: { particles: number }): Decor {
       neon.update(t);
       kana.update(t);
       cabling.update(t);
+      scope.update(t);
       cndl.update(t);
       const sunIn = Math.max(0, sky.sunDir.y > -0.02 ? sky.sunIntensity * (1 - sky.cloud * 0.8) : 0);
       motes.update(t, sunIn);

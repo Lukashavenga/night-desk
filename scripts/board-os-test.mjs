@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 import { chromium } from 'playwright';
 
 const port = Number(process.env.SHOT_PORT ?? 5267);
-const URL_ = `http://localhost:${port}/?still&weather=partly&time=16:08&quality=low&quickboot#codex`;
+const URL_ = `http://localhost:${port}/board.html?still&weather=partly&quickboot`;
 const errors = [];
 const failures = [];
 let passed = 0;
@@ -218,7 +218,7 @@ try {
   section('vault and mana');
   await page.click('.tm-railbtn[data-view="vault"]');
   ok((await count(page, '.tm-table tbody tr')) === 2, 'vault lists 2 sealed quests');
-  await page.click('[data-unarch="chess-bot"]');
+  await page.click('[data-unarch="clockwork-chess"]');
   await wait(page);
   ok((await count(page, '.tm-table tbody tr')) === 1, 'unseal');
   await page.click('.tm-railbtn[data-view="usage"]');
@@ -244,8 +244,8 @@ try {
   ok((await count(page, '.tm-tile')) === live, 'find alone clears');
   await run(page, 'look');
   ok(!(await modalOpen(page)) && (await lastLog(page)).includes('look what'), 'look without a quest does not open the first one');
-  await run(page, 'look budget');
-  ok((await text(page, '.tm-modal .tm-wtitle')).includes('TIDEPOOL'), 'look budget');
+  await run(page, 'look tidepool');
+  ok((await text(page, '.tm-modal .tm-wtitle')).includes('TIDEPOOL'), 'look tidepool');
   await page.keyboard.press('Escape');
   await wait(page);
   await run(page, 'edit guild hall');
@@ -265,7 +265,7 @@ try {
   ok((await count(page, '.tm-tile')) === live, 'nothing was sealed');
   await run(page, 'seal lantern press');
   ok((await count(page, '.tm-tile')) === live - 1, 'seal');
-  await run(page, 'unseal fit');
+  await run(page, 'unseal lantern');
   ok((await count(page, '.tm-tile')) === live, 'unseal');
   await run(page, 'roll');
   ok(/d20 tumbles/.test(await lastLog(page)), 'roll');
@@ -290,7 +290,7 @@ try {
   await page.keyboard.type('loo');
   await page.keyboard.press('Tab');
   ok((await page.inputValue('.tm-cmd input')) === 'look ', 'tab completes the verb');
-  await page.keyboard.type('syn');
+  await page.keyboard.type('star');
   await page.keyboard.press('Tab');
   ok((await page.inputValue('.tm-cmd input')) === 'look starfall tactics', 'tab completes the quest');
   await wait(page, 600);
@@ -361,11 +361,11 @@ try {
   await page.dragAndDrop('.tm-tile[data-id="tidepool"]', '.tm-tiles[data-group="community"]', { targetPosition: { x: 600, y: 40 } });
   await wait(page, 500);
   ok(await page.evaluate(() => !!document.querySelector('.tm-tiles[data-group="community"] .tm-tile[data-id="tidepool"]')), 'drag a quest into another area');
-  ok(await page.evaluate(() => JSON.parse(localStorage.getItem('night-desk-board-v1')).projects.find((p) => p.id === 'tidepool').category === 'community'), 'drag persists');
+  ok(await page.evaluate(() => JSON.parse(localStorage.getItem('night-desk-board-v2')).projects.find((p) => p.id === 'tidepool').category === 'community'), 'drag persists');
   await page.click('[data-win="main"] [data-wctl="max"]');
   await wait(page);
 
-  section('system: sound toggle, reboot, exit and reopen');
+  section('system: sound toggle, reboot, standalone exits');
   await page.click('.tm-railbtn[data-act="system"]');
   await wait(page);
   await page.click('.tm-toggle');
@@ -381,11 +381,20 @@ try {
   await page.click('.tm-content');
   await page.keyboard.press('Escape');
   await wait(page, 600);
-  ok(!(await page.isVisible('.tm')), 'Esc on the desktop exits to the desk');
-  await page.evaluate(() => { location.hash = 'codex'; });
-  await page.waitForSelector('.tm.on .tm-boot.done', { state: 'attached', timeout: 10_000 });
-  await wait(page, 800);
-  ok(await page.isVisible('[data-win="main"]'), 'reopens');
+  ok((await page.isVisible('.tm')) && page.url().includes('board.html'), 'Esc on the desktop stays in the standalone OS');
+  ok((await page.isVisible('.tm-mbtn.room')) && !(await page.isVisible('.tm-mbtn.power')), 'the room link replaces the power button');
+
+  section('demo board: badge and reset');
+  ok(await page.isVisible('.tm-demo'), 'the demo badge shows');
+  await page.evaluate(() => window.__board.saveProject({ name: 'Scribble' }));
+  ok(await page.evaluate(() => window.__board.get().projects.some((p) => p.name === 'Scribble')), 'an edit lands');
+  await page.click('.tm-demo');
+  await wait(page);
+  await page.click('[data-act="reset-demo"]');
+  ok(await page.evaluate(() => window.__board.get().projects.some((p) => p.name === 'Scribble')), 'reset asks first');
+  await page.click('[data-act="reset-demo"]');
+  await wait(page, 300);
+  ok(await page.evaluate(() => !window.__board.get().projects.some((p) => p.name === 'Scribble')), 'reset restores the demo');
   await ctx.close();
 
   // ------------------------------------------------------------------ phone
@@ -393,7 +402,7 @@ try {
   const m = await boot({ width: 390, height: 844 });
   const overflow = () => m.page.evaluate(() => document.scrollingElement.scrollWidth > innerWidth + 1 || document.querySelector('.tm-desktop').scrollWidth > document.querySelector('.tm-desktop').clientWidth + 1);
   ok(!(await overflow()), 'no horizontal overflow');
-  ok(!(await m.page.isVisible('.tm-taskbar')) && (await m.page.isVisible('.tm-mbtn.power')), 'command line folded away, exit still on the desk');
+  ok(!(await m.page.isVisible('.tm-taskbar')) && (await m.page.isVisible('.tm-mbtn.room')), 'command line folded away, the room one tap away');
   for (const v of ['scrolls', 'inbox', 'vault', 'usage', 'quests']) {
     await m.page.click(`.tm-railbtn[data-view="${v}"]`);
     await wait(m.page, 250);

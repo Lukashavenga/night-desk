@@ -923,8 +923,8 @@ const glassMat = new MeshPhysicalMaterial({
   transparent: true, depthWrite: false, blending: AdditiveBlending,
 });
 /**
- * Tube glass: reflects the room (image-based light) but turns the tiny hot specular dots from
- * point lights down to a faint sheen, and the reflection falls off into the bezel recess where
+ * Tube glass: reflects the room (image-based light) but not the bare lights themselves (they showed
+ * as a hot stuck pixel in the middle of every screen), and the reflection falls off into the bezel recess where
  * the glass sees mostly the black lip instead of the room.
  */
 function tubeGlass(): MeshPhysicalMaterial {
@@ -942,11 +942,11 @@ varying vec2 vGlassUv;`)
         'vec3 totalSpecular = reflectedLight.directSpecular + reflectedLight.indirectSpecular;',
         `vec2 gEdge = min(vGlassUv, 1.0 - vGlassUv);
         float recess = smoothstep(0.0, 0.07, min(gEdge.x * 1.33, gEdge.y));
-        vec3 totalSpecular = reflectedLight.directSpecular * 0.03 + reflectedLight.indirectSpecular * recess;`,
+        vec3 totalSpecular = reflectedLight.indirectSpecular * recess;`,
       )
       .replace(
         '( clearcoatSpecularDirect + clearcoatSpecularIndirect ) * material.clearcoat',
-        '( clearcoatSpecularDirect * 0.03 + clearcoatSpecularIndirect * recess ) * material.clearcoat',
+        '( clearcoatSpecularIndirect * recess ) * material.clearcoat',
       );
   };
   m.customProgramCacheKey = () => 'tube-glass';
@@ -1529,15 +1529,23 @@ export function buildCrt(
   g.add(screws(screwAt));
 
   // Brand badge above the tube.
-  const badge = new Mesh(new PlaneGeometry(sw * 0.28, sw * 0.052), badgeMaterial(model, light));
-  badge.position.set(sx - sw * 0.3, chin + sh + top * 0.45, 0.0016);
+  // It sits on the strip of case between the bezel and the top edge, or on the bezel's own upper lip
+  // where the case leaves no room (it used to be printed where the bezel covered half of it).
+  const bezTop = oh / 2 - sh / 2 + 0.004;
+  const caseStrip = { y: chin + sh + (bezTop + top - r * 0.3) / 2, h: top - r * 0.3 - bezTop, z: 0.0016 };
+  const bezelLip = { y: chin + sh + (oh / 2 - sh / 2) * 0.56, h: (oh / 2 - sh / 2) * 0.8, z: 0.0124 };
+  const band = caseStrip.h > bezelLip.h ? caseStrip : bezelLip;
+  const badgeH = Math.min(sw * 0.052, band.h * 0.72);
+  const badge = new Mesh(new PlaneGeometry(badgeH * (256 / 48), badgeH), badgeMaterial(model, light && band === caseStrip));
+  badge.position.set(sx - sw * 0.3, band.y, band.z);
   g.add(badge);
 
   // Stickers on the top-right of the front frame.
   stickers.forEach((text, i) => {
-    const st = new Mesh(new PlaneGeometry(Math.min(0.075, sw * 0.28), Math.min(0.028, sw * 0.105)), stickerMaterial(text));
-    st.position.set(sx + sw * 0.28 - i * 0.07, chin + sh + top * 0.5, 0.004);
-    st.rotation.z = (seed % 2 ? 1 : -1) * 0.06;
+    const stH = Math.min(0.028, band.h * 0.92);
+    const st = new Mesh(new PlaneGeometry(stH * (256 / 96), stH), stickerMaterial(text));
+    st.position.set(sx + sw * 0.3 - i * 0.07, band.y, band.z + 0.0008);
+    st.rotation.z = (seed % 2 ? 1 : -1) * 0.025;
     g.add(st);
   });
 
@@ -1631,7 +1639,7 @@ export function buildCrt(
     w.position.set(-caseW / 2, caseH - 0.04, -shellD * 0.72);
     g.add(w);
   } else if (extra.antenna === 'ears') {
-    const e = rabbitEars(0.36, 0.46, -0.2);
+    const e = rabbitEars(0.31, 0.38, -0.2);
     e.position.set(caseW * 0.04, caseH, -shellD * 0.55);
     e.rotation.y = 0.15;
     g.add(e);

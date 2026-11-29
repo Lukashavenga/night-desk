@@ -15,6 +15,7 @@ import {
   type Texture,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { localOr } from '../localAssets';
 
 /**
  * CD-era PC game cases with original homage covers:
@@ -39,7 +40,7 @@ function coverUrl(name: string): string | undefined {
     .map(([path, url]) => ({ m: /\/([^/]+)\.(\w+)$/.exec(path), url }))
     .filter((h) => h.m && h.m[1].toLowerCase() === name)
     .sort((a, b) => EXT_RANK.indexOf(a.m![2].toLowerCase()) - EXT_RANK.indexOf(b.m![2].toLowerCase()));
-  return hits[0]?.url;
+  return localOr(name, hits[0]?.url);
 }
 
 export interface GameSpec {

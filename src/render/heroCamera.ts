@@ -86,8 +86,8 @@ export class HeroCamera {
       // Portrait stands a step to the right and lower (seated eye height), so the chair and its throw swing up
       // into the bottom-right corner by parallax; its narrower lens (below) makes the CRT wall the central mass.
       if (portrait) {
-        this.home.pos.set(0.3, 1.29, 2.4);
-        this.home.target.set(0.02, 1.22, -0.3);
+        this.home.pos.set(0.22, 1.29, 2.4);
+        this.home.target.set(-0.02, 1.21, -0.3);
       } else {
         this.home.pos.set(0.04, 1.34, 2.72);
         this.home.target.set(-0.01, 1.31, -0.2);
@@ -100,7 +100,7 @@ export class HeroCamera {
     // Tan of the horizontal half-angle. Tall screens and phones are zoomed in (~15% from the old portrait lens) so
     // the wall art, the CRT wall and the chair fill the frame instead of the ceiling and the dark floor, while the
     // outer CRTs still fit across the width.
-    const halfWidth = portrait ? 0.3 : aspect < 1 ? 0.42 : 0.58;
+    const halfWidth = portrait ? 0.315 : aspect < 1 ? 0.42 : 0.58;
     const vfov = 2 * Math.atan(halfWidth / aspect) * (180 / Math.PI);
     this.camera.fov = Math.max(36, vfov);
     this.camera.updateProjectionMatrix();

@@ -1665,7 +1665,7 @@ export function orchid(): Group {
     map: tex.map, normalMap: tex.normal, normalScale: new Vector2(0.45, 0.45), roughness: 0.55, specularIntensity: 0.5,
     sheen: 0.5, sheenRoughness: 0.4, sheenColor: hex('#fff0f6'), side: DoubleSide,
   });
-  translucent(petalM, new Color(0.2, 0.13, 0.16), false);
+  translucent(petalM, new Color(0.12, 0.075, 0.09), false);
   type Bloom = { m: Matrix4; c: Color };
   const open: Bloom[] = [];
   const half: Bloom[] = [];
@@ -1685,7 +1685,8 @@ export function orchid(): Group {
     x.crossVectors(y, z);
     const sc = (1 - (i / nF) * 0.14) * (0.95 + r() * 0.08);
     const m = new Matrix4().makeBasis(x.clone().multiplyScalar(sc), y.clone().multiplyScalar(sc), z.clone().multiplyScalar(sc)).setPosition(head);
-    (i === nF - 1 ? half : open).push({ m, c: new Color(1, 1, 1).multiplyScalar(0.92 + r() * 0.1) });
+    // Held under paper white: the lamp beside them drove pure white petals straight into the bloom.
+    (i === nF - 1 ? half : open).push({ m, c: new Color(0.5, 0.45, 0.47).multiplyScalar(0.92 + r() * 0.1) });
     const back = head.clone().addScaledVector(z, -0.006 * sc);
     const ped = new CatmullRomCurve3([p, p.clone().add(new Vector3(0, -0.008, 0.005)), back], false, 'centripetal');
     stalkParts.push(shapedTube(ped, (t) => lerp(0.0011, 0.0016, t), (t) => pedGreen.clone().lerp(ovary, smooth(0.5, 1, t)), 200, 5));

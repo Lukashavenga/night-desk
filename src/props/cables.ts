@@ -17,7 +17,7 @@ import { RACK, crtDims, heroSlot } from '../scene/layout';
 const black = new MeshPhysicalMaterial({ color: '#141315', roughness: 0.55, sheen: 0.4, sheenRoughness: 0.5, sheenColor: '#4a4650' });
 const grey = new MeshPhysicalMaterial({ color: '#3d3b40', roughness: 0.5, sheen: 0.3, sheenColor: '#77737c' });
 const beige = new MeshStandardMaterial({ color: '#b9ad90', roughness: 0.6 });
-const tieMat = new MeshStandardMaterial({ color: '#e9e4d6', roughness: 0.45 });
+const tieMat = new MeshStandardMaterial({ color: '#3a3634', roughness: 0.5 });
 const plugMat = new MeshStandardMaterial({ color: '#19181b', roughness: 0.4 });
 
 function tube(points: Vector3[], r: number): BufferGeometry {
@@ -39,12 +39,12 @@ function lead(points: Vector3[], r: number, mat: Material, ties: number[] = []):
       const p = curve.getPointAt(k);
       const t = curve.getTangentAt(k);
       const tie = new Group();
-      tie.add(new Mesh(new TorusGeometry(r * 1.35, r * 0.32, 6, 14), tieMat));
+      tie.add(new Mesh(new TorusGeometry(r * 1.12, r * 0.26, 6, 16), tieMat));
       // The ratchet head and the snipped tail.
-      const head = new Mesh(new RoundedBoxGeometry(r * 1.4, r * 1.1, r * 1.2, 1, r * 0.2), tieMat);
-      head.position.y = r * 1.5;
-      const tail = new Mesh(new RoundedBoxGeometry(r * 0.5, r * 2.2, r * 0.25, 1, r * 0.1), tieMat);
-      tail.position.set(r * 0.6, r * 2.6, 0);
+      const head = new Mesh(new RoundedBoxGeometry(r * 0.9, r * 0.7, r * 0.8, 1, r * 0.15), tieMat);
+      head.position.y = r * 1.3;
+      const tail = new Mesh(new RoundedBoxGeometry(r * 0.4, r * 1.2, r * 0.18, 1, r * 0.08), tieMat);
+      tail.position.set(r * 0.35, r * 1.9, 0);
       tail.rotation.z = -0.5;
       tie.add(head, tail);
       tie.position.copy(p);
@@ -117,7 +117,7 @@ export function buildCabling(): Cabling {
   pilot.position.set(rockerX - 0.028, 0.0435, -0.016);
   strip.add(rocker, bezel, pilot);
   // The strip sits square to the wall, a hand's width off it.
-  strip.position.set(0.98, deskY, wallZ + 0.085);
+  strip.position.set(1.12, deskY, wallZ + 0.085);
   strip.rotation.y = -0.03;
   g.add(strip);
   strip.updateMatrixWorld(true);

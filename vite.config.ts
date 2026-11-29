@@ -1,5 +1,16 @@
 import { defineConfig, type Plugin } from 'vite';
-import { boardBridge } from './scripts/boardBridge.mjs';
+
+/** The private board bridge is git-ignored: used where it exists; without it the desk runs on the demo board. */
+async function localBridge(): Promise<Plugin[]> {
+  const file = './scripts/boardBridge.mjs';
+  try {
+    const mod = (await import(/* @vite-ignore */ new URL(file, import.meta.url).href)) as { boardBridge(): Plugin };
+    return [mod.boardBridge()];
+  } catch (e) {
+    if ((e as { code?: string }).code === 'ERR_MODULE_NOT_FOUND') return [];
+    throw e;
+  }
+}
 
 /** With `--host` (npm run dev:lan), also print the phone URL of the board page. */
 function boardLanUrl(): Plugin {
@@ -18,11 +29,12 @@ function boardLanUrl(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(async () => ({
   // Relative base so ./dist can be embedded under any path (milestone 6).
   base: './',
-  plugins: [boardBridge(), boardLanUrl()],
-  server: { watch: { ignored: ['**/data/**'] } },
+  plugins: [...(await localBridge()), boardLanUrl()],
+  // Only the private mirror in ./data (the bridge watches it itself), not src/data.
+  server: { watch: { ignored: [decodeURI(new URL('./data/', import.meta.url).pathname).replace(/^\/(?=\w:)/, '') + '**'] } },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1200,
@@ -34,4 +46,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

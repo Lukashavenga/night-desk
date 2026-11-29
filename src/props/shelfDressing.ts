@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, CatmullRomCurve3, TubeGeometry, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry,
+  BoxGeometry, BufferAttribute, CatmullRomCurve3, TubeGeometry, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry,
   Euler, ExtrudeGeometry, Group, IcosahedronGeometry, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial,
   MeshPhysicalMaterial, MeshStandardMaterial, NoColorSpace, PlaneGeometry, Quaternion, SRGBColorSpace, Shape,
   SphereGeometry, Sprite, SpriteMaterial, TorusGeometry, Vector2, Vector3, type Material,
@@ -9,6 +9,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { ROOM } from '../scene/room';
 import { oiledWood, woodBoard, woodify } from '../render/woodTex';
 import { blobTexture } from '../render/texTools';
+import { glowBlend } from '../render/glow';
 import { realIvy } from './plants';
 import marigoldUrl from '../../assets/games/grim-marigold.jpg';
 import crownsUrl from '../../assets/games/crowns-legions.jpg';
@@ -1346,7 +1347,7 @@ function jarCandle(b: Batch, m: Mats, at: Matrix4, parent: Group): void {
     const t = k / 14;
     fpts.push([0.0032 * Math.sin(Math.PI * Math.pow(t, 0.62)) * (1 - t * 0.2), t * 0.019]);
   }
-  const flame = new Mesh(lathe(fpts, 16), new MeshBasicMaterial({ map: texOf(fc), transparent: true, blending: AdditiveBlending, depthWrite: false, toneMapped: false, color: new Color(1.6, 1.4, 1.2) }));
+  const flame = new Mesh(lathe(fpts, 16), glowBlend(new MeshBasicMaterial({ map: texOf(fc), toneMapped: false, color: new Color(1.6, 1.4, 1.2) })));
   const base = new Vector3(0, WH + 0.0035, 0).applyMatrix4(at);
   flame.position.copy(base);
   flame.renderOrder = 3;
@@ -1359,10 +1360,10 @@ function jarCandle(b: Batch, m: Mats, at: Matrix4, parent: Group): void {
   hx.fillStyle = hg;
   hx.fillRect(0, 0, 64, 64);
   const haloTex = texOf(hc);
-  const halo = new Sprite(new SpriteMaterial({ map: haloTex, blending: AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.32, toneMapped: false }));
+  const halo = new Sprite(glowBlend(new SpriteMaterial({ map: haloTex, opacity: 0.32, toneMapped: false })));
   halo.scale.setScalar(0.2);
   halo.position.copy(base).add(new Vector3(0, 0.008, 0));
-  const pool = new Mesh(new PlaneGeometry(0.34, 0.24), new MeshBasicMaterial({ map: haloTex, blending: AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.22, toneMapped: false }));
+  const pool = new Mesh(new PlaneGeometry(0.34, 0.24), glowBlend(new MeshBasicMaterial({ map: haloTex, opacity: 0.22, toneMapped: false })));
   pool.rotation.x = -Math.PI / 2;
   pool.position.set(base.x, base.y - WH - 0.0035 + 0.0012, base.z - 0.02);
   const wallGlow = new Mesh(new PlaneGeometry(0.42, 0.3), pool.material);

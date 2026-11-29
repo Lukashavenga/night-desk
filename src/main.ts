@@ -32,6 +32,7 @@ import { Terminal } from './ui/terminal/terminal';
 import { addContactShadows } from './props/contactShadows';
 import { diceTick } from './interact/sfx';
 import { ROOM } from './scene/room';
+import { OsLink } from './ui/osLink';
 
 declare global {
   interface Window {
@@ -39,7 +40,14 @@ declare global {
   }
 }
 
-async function main(): Promise<void> {
+/** Named loading stage and overall progress, 0..1. */
+export type Progress = (stage: string, done: number) => void;
+
+/** Let the page paint the new stage before the next blocking chunk of work. */
+const breathe = () => new Promise<void>((r) => setTimeout(r, 0));
+
+/** Builds the room and resolves once it is on screen and settled. */
+export async function start(progress: Progress = () => {}): Promise<void> {
   const params = new URLSearchParams(location.search);
   const quality = detectQuality(params);
   const container = document.getElementById('app')!;
@@ -62,6 +70,8 @@ async function main(): Promise<void> {
   weather.onChange((w) => (sky.cloud = w.cloud));
   updateSkyState(sky, time.now());
 
+  progress('RAISING THE WALLS', 0.1);
+  await breathe();
   const room = buildRoom({ shadowMapSize: quality.shadowMapSize, anisotropy: quality.anisotropy });
   scene.add(room.group);
   const outside = buildOutside(scene, { reflectionSize: quality.reflection, reflectEvery: quality.reflectEvery });
@@ -73,6 +83,8 @@ async function main(): Promise<void> {
   // Screens need the pixel font before the first draw.
   await Promise.race([Promise.all([document.fonts.load(`40px ${SCREEN_FONT}`), document.fonts.load('20px Silkscreen')]), new Promise((r) => setTimeout(r, 1500))]);
 
+  progress('STACKING THE TUBES', 0.2);
+  await breathe();
   const monitors = new Monitors({ screenRes: quality.screenRes });
   scene.add(monitors.group);
   const fx = new FloatText(scene);
@@ -92,6 +104,8 @@ async function main(): Promise<void> {
   });
 
   // Desk props: decor, d20, viking bobblehead.
+  progress('DRESSING THE DESK', 0.28);
+  await breathe();
   const decor = buildDecor({ particles: quality.particles });
   scene.add(decor.group);
   let elapsed = 0;
@@ -105,7 +119,7 @@ async function main(): Promise<void> {
 
   addContactShadows(scene, [
     'viking', 'mug', 'keyboard', 'photo_frame_cats', 'lamp', 'lucky_cat', 'goblin_mini',
-    'rubber_duck', 'cassettes', 'mouse', 'headphones', 'lantern', 'snow_globe', 'longship_model', 'sketchbook',
+    'rubber_duck', 'cassettes', 'mouse', 'headphones', 'lantern', 'snow_globe', 'longship_model', 'sketchbook', 'field_scope',
   ]);
 
   const pointer = new Pointer(renderer.domElement, hero.camera);
@@ -265,7 +279,20 @@ async function main(): Promise<void> {
 
   // Compile every program up front, in parallel where the driver supports it
   // (KHR_parallel_shader_compile), instead of one blocking compile per material on first draw.
-  await renderer.compileAsync(scene, hero.camera, scene).catch(() => undefined);
+  progress('COMPILING SHADERS', 0.36);
+  await breathe();
+  const materials = [...renderer.compile(scene, hero.camera, scene)];
+  for (;;) {
+    const ready = materials.filter((m) => {
+      const p = (renderer.properties.get(m) as { currentProgram?: { isReady(): boolean } }).currentProgram;
+      return !p || p.isReady();
+    }).length;
+    progress('COMPILING SHADERS', 0.4 + 0.5 * (ready / Math.max(1, materials.length)));
+    if (ready === materials.length) break;
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  progress('WARMING UP', 0.92);
+  await breathe();
 
   // Shadow maps re-render only when a light or caster changed (the room is nearly static).
   const shadows = new ShadowScheduler(renderer, scene);
@@ -283,11 +310,16 @@ async function main(): Promise<void> {
     renderer.setPixelRatio(pr);
     post.setSize(container.clientWidth, container.clientHeight);
   });
+  const osLink = params.has('still') ? undefined : new OsLink();
+  let settled = () => {};
+  const onScreen = new Promise<void>((r) => (settled = r));
   renderer.setAnimationLoop((now) => {
     timer.update(now);
     const dt = timer.getDelta();
     const t = timer.getElapsed();
     if (frames > 60) adaptive?.update(dt);
+    if (frames > 60 && adaptive) osLink?.update(dt, adaptive.floored);
+    osLink?.setHidden(codex.isOpen);
     elapsed = t;
     const date = time.now();
     updateSkyState(sky, date);
@@ -317,8 +349,12 @@ async function main(): Promise<void> {
     shadows.check();
     post.composer.render(dt);
     stats?.(dt);
-    if (++frames === 12) window.__sceneReady = true;
+    if (++frames === 12) {
+      window.__sceneReady = true;
+      settled();
+    }
   });
+  await onScreen;
 }
 
 function createStats(): (dt: number) => void {
@@ -338,7 +374,3 @@ function createStats(): (dt: number) => void {
   };
 }
 
-main().catch((err) => {
-  console.error(err);
-  document.body.insertAdjacentHTML('beforeend', `<pre class="fatal">${String(err)}</pre>`);
-});

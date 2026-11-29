@@ -21,7 +21,7 @@ function rng(seed: number) {
 }
 
 /** Chipped grey paint over steel, tileable: albedo + roughness + metalness packed per use. */
-function paintTextures(seed: number): { map: CanvasTexture; rough: CanvasTexture } {
+export function paintTextures(seed: number): { map: CanvasTexture; rough: CanvasTexture } {
   const S = 512;
   const a = document.createElement('canvas');
   const r = document.createElement('canvas');
@@ -34,9 +34,9 @@ function paintTextures(seed: number): { map: CanvasTexture; rough: CanvasTexture
   rc.fillRect(0, 0, S, S);
   const rnd = rng(seed);
   // Mottled hammerite-ish paint.
-  for (let i = 0; i < 900; i++) {
-    const x = rnd() * S, y = rnd() * S, rad = 2 + rnd() * 14;
-    ac.fillStyle = rnd() < 0.5 ? `rgba(255,255,255,${0.02 + rnd() * 0.03})` : `rgba(0,0,0,${0.03 + rnd() * 0.05})`;
+  for (let i = 0; i < 5200; i++) {
+    const x = rnd() * S, y = rnd() * S, rad = 0.6 + rnd() * rnd() * 3.4;
+    ac.fillStyle = rnd() < 0.5 ? `rgba(255,255,255,${0.02 + rnd() * 0.035})` : `rgba(0,0,0,${0.03 + rnd() * 0.06})`;
     ac.beginPath();
     ac.arc(x, y, rad, 0, Math.PI * 2);
     ac.fill();
@@ -99,7 +99,7 @@ function paintTextures(seed: number): { map: CanvasTexture; rough: CanvasTexture
 
 /** The front channel's face: stencilled lettering, hazard tape at both ends, a Dymo label, rivets. */
 function lipTexture(len: number, h: number): CanvasTexture {
-  const W = 2048;
+  const W = 4096;
   const H = Math.max(32, Math.round((W * h) / len));
   const c = document.createElement('canvas');
   c.width = W;
@@ -126,7 +126,7 @@ function lipTexture(len: number, h: number): CanvasTexture {
     const r = rng(Math.round(x0) + 3);
     for (let i = 0; i < 30; i++) {
       x.fillStyle = `rgba(74,78,75,${0.5 + r() * 0.5})`;
-      x.fillRect(x0 + r() * w, H * (0.1 + r() * 0.8), 2 + r() * 10, 1 + r() * 3);
+      x.fillRect(x0 + r() * w, H * (0.1 + r() * 0.8), 2 + r() * 20, 1 + r() * 4);
     }
     x.restore();
   };

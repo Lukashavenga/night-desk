@@ -2,6 +2,7 @@ import {
   BoxGeometry, BufferGeometry, CanvasTexture, CylinderGeometry, Float32BufferAttribute, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
   NoColorSpace, PlaneGeometry, RepeatWrapping, SRGBColorSpace, TorusGeometry, Vector3, type Texture,
 } from 'three';
+import { noGlint } from '../render/glow';
 import woodUrl from '../../assets/textures/wood.jpg';
 import { applyPbr } from '../render/texTools';
 
@@ -203,9 +204,9 @@ export function framedArt(url: string, w: number, h: number, o: FrameOptions = {
   const art = new Mesh(new PlaneGeometry(w + 0.004, h + 0.004), mat);
   art.position.z = 0.0032;
   art.receiveShadow = true;
-  const glass = new Mesh(new PlaneGeometry(hw * 2, hh * 2), new MeshPhysicalMaterial({
+  const glass = new Mesh(new PlaneGeometry(hw * 2, hh * 2), noGlint(new MeshPhysicalMaterial({
     color: '#0a0a0a', roughness: 0.04, transparent: true, opacity: 0.07, clearcoat: 1, clearcoatRoughness: 0.05, depthWrite: false,
-  }));
+  })));
   glass.position.z = 0.0075;
   g.add(art);
   if (style !== 'gilt') g.add(glass); // oil paintings aren't glazed

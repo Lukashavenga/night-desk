@@ -4,6 +4,7 @@ import { attentionOf, type BoardState } from '../data/board';
 import type { Weather, WeatherKind } from '../data/weather';
 import { AMSTERDAM } from '../time/sceneTime';
 import type { ScreenSource } from './screens';
+import { localOr } from '../localAssets';
 import { themeImage, tintedArt } from './themes';
 import fjordUrl from '../../assets/screens/fjord.png';
 import galaxyUrl from '../../assets/screens/galaxy.png';
@@ -20,7 +21,7 @@ const BG: Partial<Record<InfoKind, { url: string; alpha: number; color?: boolean
   chronos: { url: worldUrl, alpha: 0.32 },
   sky: { url: skylineUrl, alpha: 0.42 },
   quests: { url: dungeonUrl, alpha: 0.3 },
-  ledger: { url: sourcebookUrl, alpha: 0.22, color: true },
+  ledger: { url: localOr('sourcebook', sourcebookUrl), alpha: 0.22, color: true },
   mana: { url: galaxyUrl, alpha: 0.4 },
   omen: { url: galaxyUrl, alpha: 0.3 },
 };
@@ -325,7 +326,7 @@ export class InfoScreen implements ScreenSource {
     });
   }
 
-  /** The Starfall fjord as a game title screen, waiting for PRESS START (opens the terminal). */
+  /** The fjord as a game title screen, waiting for PRESS START (opens the terminal). */
   private drawGame(t: number): void {
     const { ctx, s } = this;
     const W = ctx.canvas.width;
@@ -341,19 +342,27 @@ export class InfoScreen implements ScreenSource {
       ctx.drawImage(art, (art.width - cw) / 2, (art.height - ch) / 2, cw, ch, 0, 0, W, ctx.canvas.height);
       ctx.imageSmoothingEnabled = true;
     }
-    const grad = ctx.createLinearGradient(0, 0, 0, 170 * s);
-    grad.addColorStop(0, 'rgba(2,3,6,0.85)');
+    const grad = ctx.createLinearGradient(0, 0, 0, 190 * s);
+    grad.addColorStop(0, 'rgba(2,3,6,0.9)');
+    grad.addColorStop(0.6, 'rgba(2,3,6,0.62)');
     grad.addColorStop(1, 'rgba(2,3,6,0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, 170 * s);
-    this.text('NIGHT//DESK', 320, 118, 74, { align: 'center', family: PX });
-    this.text('— A QUEST LOG IN THE NORTH —', 320, 150, 24, { align: 'center', alpha: 0.8 });
+    ctx.fillRect(0, 0, W, 190 * s);
+    // And a floor under the prompt, so it doesn't fight the glitter on the water.
+    const floor = ctx.createLinearGradient(0, 330 * s, 0, 480 * s);
+    floor.addColorStop(0, 'rgba(2,3,6,0)');
+    floor.addColorStop(0.5, 'rgba(2,3,6,0.7)');
+    floor.addColorStop(1, 'rgba(2,3,6,0.82)');
+    ctx.fillStyle = floor;
+    ctx.fillRect(0, 330 * s, W, 150 * s);
+    this.text('NIGHT//DESK', 320, 138, 66, { align: 'center', family: PX });
+    this.text('— A QUEST LOG IN THE NORTH —', 320, 168, 24, { align: 'center', alpha: 0.85 });
     const live = this.info.board?.projects.filter((p) => p.status !== 'archived') ?? [];
     const you = live.filter((p) => attentionOf(p) === 'you').length;
     if (Math.floor(t * 1.6) % 2 === 0) this.text('▶ PRESS START', 320, 392, 40, { align: 'center', family: PX, color: '#ffffff' });
     this.text(you ? `! ${you} QUEST${you > 1 ? 'S' : ''} AWAIT${you > 1 ? '' : 'S'}` : `${live.length} QUESTS · ALL CLEAR`, 320, 430, 24, { align: 'center', family: PX, color: you ? '#ff5a4a' : this.color });
-    this.text('1P', 80, 74, 22, { family: PX, alpha: 0.8 });
-    this.text('CREDIT 01', 560, 74, 22, { family: PX, align: 'right', alpha: 0.8 });
+    this.text('1P', 80, 66, 22, { family: PX, alpha: 0.8 });
+    this.text('CREDIT 01', 560, 66, 22, { family: PX, align: 'right', alpha: 0.8 });
   }
 
   private drawSky(t: number): void {

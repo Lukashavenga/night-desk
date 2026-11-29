@@ -1,8 +1,8 @@
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, ConeGeometry,
   CylinderGeometry, DoubleSide, ExtrudeGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshPhysicalMaterial,
-  MeshStandardMaterial, Object3D, PlaneGeometry, PointLight, Points, PointsMaterial, RepeatWrapping, SRGBColorSpace,
-  Shape, SphereGeometry, TextureLoader, TorusGeometry, TubeGeometry, Vector3, type Material,
+  LatheGeometry, MeshStandardMaterial, Object3D, PlaneGeometry, PointLight, Points, PointsMaterial, RepeatWrapping, SRGBColorSpace,
+  Shape, SphereGeometry, TextureLoader, TorusGeometry, TubeGeometry, Vector2, Vector3, type Material,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import clothUrl from '../../assets/textures/cloth.jpg';
@@ -203,23 +203,55 @@ export function lantern(): { group: Group; update(t: number): void } {
   const glass = new Mesh(new BoxGeometry(s - 0.008, 0.125, s - 0.008), new MeshPhysicalMaterial({ color: '#ffc6a0', roughness: 0.38, transparent: true, opacity: 0.2, depthWrite: false, emissive: '#e8703c', emissiveIntensity: 0.12 }));
   glass.position.y = 0.077;
   g.add(glass);
-  g.add(mesh(new CylinderGeometry(0.012, 0.012, 0.045, 16), new MeshStandardMaterial({ color: '#f2e6cc', roughness: 0.7 }), 0, 0.035, 0));
-  const flameMat = new MeshBasicMaterial({ color: new Color('#ff9452').multiplyScalar(2.4), toneMapped: false });
-  const flame = new Mesh(new SphereGeometry(0.008, 12, 8), flameMat);
-  flame.scale.set(1, 1.8, 1);
-  flame.position.y = 0.072;
+  // Feet, a rolled lip under the roof, vent slots in it, a glazing bar across each pane, corner rivets.
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    g.add(mesh(new SphereGeometry(0.006, 10, 8), iron, x * (s / 2 - 0.008), 0.001, z * (s / 2 - 0.008)));
+    for (const y of [0.018, 0.137]) g.add(mesh(new SphereGeometry(0.0022, 8, 6), iron, x * (s / 2 - 0.003), y, z * (s / 2 + 0.0005)));
+  }
+  g.add(mesh(new BoxGeometry(s + 0.008, 0.004, s + 0.008), iron, 0, 0.1515, 0));
+  g.add(mesh(new CylinderGeometry(0.009, 0.013, 0.012, 16), iron, 0, 0.19, 0));
+  for (const [x, z, w, d] of [[0, s / 2 - 0.0035, s, 0.003], [0, -s / 2 + 0.0035, s, 0.003], [s / 2 - 0.0035, 0, 0.003, s], [-s / 2 + 0.0035, 0, 0.003, s]]) g.add(mesh(new BoxGeometry(w, 0.0026, d), iron, x, 0.1, z));
+  // Stub of a candle: a slumped rim round a glowing pool, two runs down its side, a charred wick.
+  const wax = new MeshPhysicalMaterial({ color: '#efe0c2', roughness: 0.55, emissive: '#ff8a3a', emissiveIntensity: 0.28, sheen: 0.4, sheenColor: '#ffd9a8' });
+  const stub = [[0, 0], [0.0165, 0], [0.0168, 0.004], [0.0145, 0.007], [0.0142, 0.034], [0.0146, 0.0405], [0.0134, 0.0418], [0.0118, 0.0398], [0, 0.0385]].map(([x, y]) => new Vector2(x, y));
+  const stubGeo = new LatheGeometry(stub, 36);
+  {
+    const q = stubGeo.attributes.position;
+    for (let i = 0; i < q.count; i++) {
+      const a = Math.atan2(q.getZ(i), q.getX(i));
+      const top = Math.max(0, (q.getY(i) - 0.03) / 0.012);
+      q.setY(i, q.getY(i) + top * (0.0022 * Math.sin(a * 2 + 0.6) + 0.0012 * Math.sin(a * 5)));
+    }
+    stubGeo.computeVertexNormals();
+  }
+  g.add(mesh(stubGeo, wax, 0, 0.012, 0));
+  for (const [a, len] of [[0.9, 0.022], [2.4, 0.014]]) {
+    const run = mesh(new SphereGeometry(0.0026, 10, 8), wax, Math.cos(a) * 0.0146, 0.05 - len / 2, Math.sin(a) * 0.0146);
+    run.scale.set(1, len / 0.0052, 0.8);
+    g.add(run);
+  }
+  g.add(mesh(new CylinderGeometry(0.0007, 0.0009, 0.007, 6), new MeshStandardMaterial({ color: '#16110e', roughness: 0.9 }), 0, 0.054, 0));
+  const flameMat = glowBlend(new MeshBasicMaterial({ vertexColors: true, opacity: 0.95, toneMapped: false }));
+  const flame = new Mesh(flameGeometry(0.026, 0.005), flameMat);
+  flame.position.y = 0.053;
+  flame.userData.dynamic = true;
   g.add(flame);
+  const aura = new Mesh(new SphereGeometry(0.03, 20, 14), glowShell(new Color('#ff8a3a').multiplyScalar(0.5), 0.36, 3));
+  aura.position.y = 0.066;
+  g.add(aura);
   const light = new PointLight('#f07a44', 0.45, 1.6, 1.6);
   light.position.y = 0.09;
   g.add(light);
   g.name = 'lantern';
+  batchStatic(g); // its own group: the scene-wide batching leaves animated props alone
   return {
     group: g,
     update(t) {
       const f = 0.82 + 0.12 * Math.sin(t * 13) + 0.06 * Math.sin(t * 31 + 1.3) + (Math.random() - 0.5) * 0.06;
       light.intensity = 0.45 * f;
-      flame.scale.set(1, 1.8 * f, 1);
-      flameMat.color.set('#ff9452').multiplyScalar(2.4 * f);
+      flame.scale.set(1 - (f - 0.85) * 0.4, f * 1.1, 1 - (f - 0.85) * 0.4);
+      flame.rotation.z = Math.sin(t * 2.7) * 0.05 + Math.sin(t * 8.1) * 0.02;
+      flameMat.color.setScalar(0.85 + 0.2 * f);
     },
   };
 }
@@ -298,7 +330,12 @@ function duckBody(): BufferGeometry {
     Z *= 1 - t * t * 0.35;
     // Wing bumps on each side, a little behind the middle.
     const w = Math.exp(-(((x + 0.15) / 0.38) ** 2) - (((y - 0.12) / 0.26) ** 2)) * Math.abs(z);
-    Z += Math.sign(z) * w * 0.07;
+    Z += Math.sign(z) * w * 0.12;
+    // Feather scallops pressed into the wing's trailing half.
+    Z += Math.sign(z) * w * 0.025 * Math.sin(x * 26 + y * 12) * Math.min(1, Math.max(0, (0.15 - x) * 3));
+    // Neck: the chest swells up to meet the head instead of pinching to a point under it.
+    const nk = Math.exp(-(((x - 0.52) / 0.36) ** 2) - ((z / 0.5) ** 2)) * Math.max(0, y);
+    Y += nk * 0.5;
     // Flat, slightly recessed base so it sits.
     if (Y < -0.56) Y = -0.56 - (Y + 0.56) * 0.12;
     p.setXYZ(i, X, Y, Z);
@@ -339,8 +376,12 @@ export function rubberDuck(): Group {
     const p = geo.attributes.position;
     const col = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
-      const k = 0.78 + 0.22 * Math.min(1, Math.max(0, (p.getY(i) + y0) / 0.6));
-      col.set([k, k * 0.98, k * 0.92], i * 3);
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      let k = 0.72 + 0.28 * Math.min(1, Math.max(0, (y + y0) / 0.6));
+      // Grime settled in the crease where the neck meets the back, and in a ring round each wing.
+      const ring = ((x + 0.19) / 0.5) ** 2 + ((y - 0.12) / 0.36) ** 2;
+      if (y0 < 1) k *= 1 - 0.22 * Math.exp(-((ring - 1) ** 2) * 9) * Math.min(1, Math.abs(z) * 1.2);
+      col.set([k, k * 0.96, k * 0.86], i * 3);
     }
     geo.setAttribute('color', new BufferAttribute(col, 3));
     return geo;
@@ -361,7 +402,7 @@ export function rubberDuck(): Group {
     headGeo.computeVertexNormals();
   }
   const HR = 0.0165;
-  const head = mesh(tint(headGeo, 1.5), yellow, 0.017, 0.0445, 0);
+  const head = mesh(tint(headGeo, 1.5), yellow, 0.0155, 0.0432, 0);
   head.scale.setScalar(HR);
   g.add(head);
   // Beak: flattened, wide at the base, upper and lower halves with a smiling parting line.
@@ -375,7 +416,7 @@ export function rubberDuck(): Group {
       p.setXYZ(i, x * 1.15 + (x > 0 ? x * 0.4 : 0), y * (s > 0 ? 0.42 : 0.3) + Math.abs(z) * z * z * 0.25, z * 1.05);
     }
     half.computeVertexNormals();
-    const b = mesh(half, orange, 0.017 + HR * 0.82, 0.0425 - (s > 0 ? 0 : 0.0006), 0);
+    const b = mesh(half, orange, 0.0155 + HR * 0.82, 0.0412 - (s > 0 ? 0 : 0.0006), 0);
     b.scale.setScalar(0.0082);
     g.add(b);
   }
@@ -589,6 +630,9 @@ export function cassettes(): Group {
   return g;
 }
 
+import { batchStatic } from '../render/staticBatch';
+import { flameGeometry } from './flame';
+import { glowBlend, glowShell } from '../render/glow';
 import { headphonesOnStand, mouse } from './peripherals'; export { headphonesOnStand, mouse };
 
 /**
@@ -682,18 +726,9 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   group.add(realIvy([swag(win.x1 + 0.38, 0.62, 0.09), swag(0.62, 1.32, 0.09)], 44, { strands: 3.5, maxLen: 0.2, full: true }));
 
   // Wall art: the oni poster taped beside the painting, two prints leaning on the low shelf.
-  // Taped across the bay's moulding (front 2.4 cm proud of the wall, x 0.912..0.94) onto the fluted pilaster
-  // (3 cm, from x 0.985): the paper lies on the wall, rises over the moulding and bridges to the pilaster.
-  const oniX = 0.94;
-  const oniS = 0.85;
-  const oni = tapedPoster(oniUrl, 0.2, 0.267, (lx) => {
-    const x = oniX + lx * oniS;
-    const s = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-    const z = x < 0.94 ? 0.022 * s((x - 0.892) / 0.02) : 0.022 + 0.006 * s((x - 0.94) / 0.045);
-    return z / oniS;
-  });
-  oni.position.set(oniX, 1.8, ROOM.wallZ + 0.003);
-  oni.scale.setScalar(oniS);
+  // Flat on the damask between the knight's gilt frame (right edge 0.71) and the bay moulding (from 0.912).
+  const oni = tapedPoster(oniUrl, 0.152, 0.203, '鬼 ONI');
+  oni.position.set(0.806, 1.79, ROOM.wallZ + 0.002);
   // The big poster under the pink neon tube, and more taped up around it.
   // Hung from the walnut picture rail (2.56 m) on brass hooks and cords.
   // The centrepiece: 1.3x, centred over the big CRT with its top at the gallery line (2.25 m, the top of the
@@ -708,7 +743,8 @@ export function buildSetDressing(fx: FloatText): SetDressing {
   const lichS = 0.85;
   const lichY = 2.25 - (0.135 + 0.028 + 0.022) * lichS;
   const lich = framedArt(lichUrl, 0.19 * lichS, 0.27 * lichS, { style: 'black', mat: 0.028 * lichS, moulding: 0.022 * lichS, crop: [0.53, 1, 0.235, 0], hangFrom: 2.56 - lichY });
-  lich.position.set(0.858, lichY, ROOM.wallZ + 0.03);
+  // Pushed out by the bay moulding's depth: its right side hangs across that stile and rests on it.
+  lich.position.set(0.858, lichY, ROOM.wallZ + 0.03 + 0.026);
   group.add(lich);
 
   oni.rotation.z = -0.03;

@@ -745,7 +745,23 @@
 
 /* ---------- Phone-only controls + the standalone board page ---------- */
 .tm-raillbl, .tm-railbtn.world, .tm-mbtn.cmdbtn, .tm-mbtn.sysbtn, .tm-fold { display: none; }
-.tm-app .tm-mbtn.power, .tm-app [data-act='exit'] { display: none !important; }
+.tm-app .tm-mbtn.power, .tm-app [data-act='exit'], .tm-app [data-os] { display: none !important; }
+.tm:not(.tm-app) .tm-mbtn.room, .tm:not(.tm-app) [data-room] { display: none !important; }
+.tm-mbtn.room { display: grid; place-items: center; width: auto; padding: 0 9px; font: 700 11px/1 var(--mono); letter-spacing: 0.1em; text-decoration: none; color: #c9a6ff; border-color: currentColor; }
+/* The standalone OS carries two more buttons up here: give way before wrapping. */
+@media (min-width: 761px) and (max-width: 1740px) {
+  .tm-app .tm-menubar { gap: 14px; flex-wrap: nowrap; }
+  .tm-app .tm-mwx .dim, .tm-app .tm-board .ver { display: none; }
+}
+@media (min-width: 761px) and (max-width: 1300px) { .tm-app .tm-board, .tm-app .tm-mmana { display: none; } }
+@media (min-width: 761px) and (max-width: 940px) { .tm-app .tm-clocks span:not(.home) { display: none; } }
+.tm-foot a.tm-btn, a.tm-btn { text-decoration: none; }
+.tm-demo {
+  flex: none; padding: 2px 8px; border: 1px solid var(--amber); border-radius: 4px; color: var(--amber); background: none;
+  font: 700 11px/1.5 var(--mono); letter-spacing: 0.12em; cursor: pointer;
+}
+.tm-demo[hidden] { display: none; }
+.tm-demo:hover { background: rgb(255 190 90 / 0.14); }
 
 /* ---------- Keyframes ---------- */
 @keyframes tm-breathe { 50% { opacity: 0.88; } }
@@ -823,7 +839,7 @@
     grid-template-rows: auto minmax(0, 1fr);
     box-shadow: inset 0 0 120px rgb(0 0 0 / 0.9);
   }
-  .tm-orn, .tm-railmark, .tm-board, .tm-mwx, .tm-mmana, .tm-mbtn.sound, .tm-railbtn.sys { display: none !important; }
+  .tm-orn, .tm-railmark, .tm-board, .tm-mwx, .tm-mmana, .tm-mbtn.sound, .tm-railbtn.sys, .tm-demo { display: none !important; }
 
   /* Bottom tab bar */
   .tm-rail {
@@ -839,7 +855,7 @@
   .tm-railbtn:hover { background: transparent; border-color: transparent; }
   .tm-railbtn.on:hover { background: rgb(255 61 110 / 0.12); border-color: var(--pink); }
 
-  /* Menubar: logo, home clock, >_ and ⚙ (and ⏻ on the desk) */
+  /* Menubar: logo, home clock, >_, ⚙ and the way out (⏻ on the desk, the room link in the standalone OS) */
   .tm-menubar { flex-wrap: nowrap; gap: 8px; padding: calc(6px + env(safe-area-inset-top)) 12px 6px; }
   .tm-logo b { font-size: 15px; }
   .tm-jp { font-size: 11px; }
@@ -847,6 +863,7 @@
   .tm-clocks span:not(.home), .tm-clocks i { display: none; }
   .tm-mbtn, .tm-mbtn.cmdbtn, .tm-mbtn.sysbtn { flex: none; width: 42px; height: 40px; display: grid; place-items: center; border-radius: 8px; }
   .tm-mbtn.cmdbtn { font: 21px/1 var(--vt); }
+  .tm-mbtn.room { width: 42px; padding: 0; font-size: 10px; letter-spacing: 0; }
   .tm-mbtn.cmdbtn.on { background: var(--g); color: var(--bg); text-shadow: none; }
 
   /* One scrolling column; the panes swap the quest window for the world */
