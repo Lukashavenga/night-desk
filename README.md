@@ -4,8 +4,6 @@
 
 **ナイト・デスク**
 
-A wall of old CRTs over a canal city, running a project board you can actually use.
-
 [**Enter the room**](https://lukashavenga.github.io/night-desk/?enter) &nbsp;·&nbsp; [**OS only**](https://lukashavenga.github.io/night-desk/board.html) &nbsp;·&nbsp; [Title screen](https://lukashavenga.github.io/night-desk/?title)
 
 <img src="docs/media/sunset.webp" alt="Three hours of sunset at the desk, sped up" width="100%">
